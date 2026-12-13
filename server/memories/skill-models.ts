@@ -17,7 +17,16 @@ import { withDeadline } from "./run";
  * unknown.
  */
 
-export type AccountWindow = { contextTokens: number | null; model?: string; from: "agents" | "settings" | "unknown" };
+export type AccountWindow = {
+  contextTokens: number | null;
+  model?: string;
+  from: "agents" | "settings" | "unknown";
+  disable1m?: boolean;
+  fixedBudget?: number;
+  fraction?: number;
+  maxDescription?: number;
+  overrides?: Record<string, string>;
+};
 
 const CACHE_MS = 30_000;
 let cached: { at: number; agents: Array<{ provider: string; model: string | null }> } | null = null;
@@ -48,15 +57,32 @@ export function forgetAgentModels(): void {
   cached = null;
 }
 
-async function settingsModel(probe: Probe, dir: string): Promise<string | null> {
+/** Only retain the fields used to estimate the listing, never the full settings or env. */
+async function listingSettings(probe: Probe, dir: string) {
   const text = await probe.text(join(dir, "settings.json"));
-  if (!text) return null;
+  if (!text) return {};
   try {
-    const model = (JSON.parse(text) as { model?: unknown }).model;
-    return typeof model === "string" && model.trim() ? model.trim() : null;
+    const raw = JSON.parse(text);
+    const cap = raw.skillListingMaxDescChars;
+    const fraction = raw.skillListingBudgetFraction;
+    const overrides = raw.skillOverrides;
+    return {
+      model: typeof raw.model === "string" ? raw.model.trim() || undefined : undefined,
+      fixedBudget: positiveInteger(raw.env?.SLASH_COMMAND_TOOL_CHAR_BUDGET),
+      fraction: typeof fraction === "number" && fraction > 0 && fraction <= 1 ? fraction : undefined,
+      maxDescription: Number.isSafeInteger(cap) && cap > 0 ? cap : undefined,
+      overrides: overrides && typeof overrides === "object" && !Array.isArray(overrides)
+        ? Object.fromEntries(Object.entries(overrides).filter(([, value]) => typeof value === "string")) as Record<string, string>
+        : undefined,
+    };
   } catch {
-    return null;
+    return {};
   }
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  const n = typeof value === "string" ? Number(value) : value;
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
 export async function claudeWindows(paseo: Paseo | null, accounts: Accounts, probe: Probe): Promise<Map<string, AccountWindow>> {
@@ -66,23 +92,28 @@ export async function claudeWindows(paseo: Paseo | null, accounts: Accounts, pro
     if (account.agent !== "claude" || !account.exists) continue;
     const providers = Object.entries(accounts.byProvider).filter(([, entry]) => entry.accountId === account.id);
     const disable1m = providers.some(([, entry]) => truthyEnv(launchValue("CLAUDE_CODE_DISABLE_1M_CONTEXT", entry.env))) || truthyEnv(process.env.CLAUDE_CODE_DISABLE_1M_CONTEXT);
-    const fallback = (await settingsModel(probe, account.dir)) ?? providers.map(([, entry]) => launchValue("ANTHROPIC_MODEL", entry.env)).find(Boolean) ?? null;
+    const { model, ...settings } = await listingSettings(probe, account.dir);
+    const budgets = providers.map(([, entry]) => positiveInteger(launchValue("SLASH_COMMAND_TOOL_CHAR_BUDGET", entry.env))).filter((n): n is number => n !== undefined);
+    const fixedBudget = budgets.length ? Math.min(...budgets) : positiveInteger(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET) ?? settings.fixedBudget;
+    const options = { ...settings, disable1m, fixedBudget };
+    const fallback = model ?? providers.map(([, entry]) => launchValue("ANTHROPIC_MODEL", entry.env)).find(Boolean) ?? null;
     const running = agents.filter((agent) => providers.some(([id]) => id === agent.provider));
     const windows = running.map((agent) => ({ model: agent.model ?? fallback, tokens: claudeContextTokens(agent.model ?? fallback, disable1m) }));
     if (windows.length && windows.every((entry) => entry.tokens !== null)) {
       const smallest = windows.reduce((a, b) => (b.tokens! < a.tokens! ? b : a));
-      out.set(account.id, { contextTokens: smallest.tokens, ...(smallest.model ? { model: smallest.model } : {}), from: "agents" });
+      out.set(account.id, { ...options, contextTokens: smallest.tokens, ...(smallest.model ? { model: smallest.model } : {}), from: "agents" });
       continue;
     }
     const tokens = windows.length ? null : claudeContextTokens(fallback, disable1m);
-    out.set(account.id, tokens ? { contextTokens: tokens, ...(fallback ? { model: fallback } : {}), from: "settings" } : { contextTokens: null, from: "unknown" });
+    out.set(account.id, tokens ? { ...options, contextTokens: tokens, ...(fallback ? { model: fallback } : {}), from: "settings" } : { ...options, contextTokens: null, from: "unknown" });
   }
   return out;
 }
 
 /** One agent's window, from its own model (else its account's), for the agent panel. */
-export function agentWindow(model: string | null | undefined, account: AccountWindow | undefined): AccountWindow {
-  const tokens = claudeContextTokens(model, false);
-  if (tokens) return { contextTokens: tokens, ...(model ? { model } : {}), from: "agents" };
-  return account ?? { contextTokens: null, from: "unknown" };
+export function agentWindow(model: string | null | undefined, account: AccountWindow | undefined, reportedTokens?: number): AccountWindow {
+  if (reportedTokens) return { ...account, contextTokens: reportedTokens, model: model ?? undefined, from: "agents" };
+  if (!model) return account ?? { contextTokens: null, from: "unknown" };
+  const tokens = claudeContextTokens(model, account?.disable1m);
+  return { ...account, contextTokens: tokens, model, from: "agents" };
 }

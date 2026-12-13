@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
+import { RecordedListingSchema, type RecordedListing } from "../../shared/memories/skill-contracts";
 import type { Account } from "../../shared/memories/contracts";
 import { backoffMs } from "../../shared/memories/schedule";
 import {
@@ -83,6 +84,7 @@ type Entry = {
   /** Bytes read so far: just past the last whole line. */
   offset: number;
   tally: LogTally;
+  listing?: RecordedListing;
   /** Codex: the turn being read and the skills already counted in it (one use per skill per turn). */
   turnSkills: Set<string>;
   /** Inside a line longer than MAX_LINE: everything up to its end is thrown away (and the cursor moves past it). */
@@ -198,7 +200,8 @@ async function listLogs(since: number, pacer: Pacer): Promise<LogFile[]> {
 // ------------------------------------------------------------------ reading
 
 const NEWLINE = 10;
-const CLAUDE_BYTES = CLAUDE_MARKERS.map((marker) => Buffer.from(marker));
+const LISTING = '"skill_listing"';
+const CLAUDE_BYTES = [...CLAUDE_MARKERS, LISTING].map((marker) => Buffer.from(marker));
 const CODEX_BYTES = CODEX_MARKERS.map((marker) => Buffer.from(marker));
 
 /** The days counted: KEEP_DAYS back, and no later than tomorrow (a line dated further ahead has a clock set wrong). */
@@ -236,6 +239,27 @@ function handleLine(entry: Entry, line: string, days: DayWindow): void {
     }
     return;
   }
+  // Reuse the bounded, opt-out usage scan. Never retain listing text, names
+  // or digests. Incremental attachments cannot tell us the new total.
+  if (entry.kind === "claude" && line.includes(LISTING)) {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const listing = event?.attachment;
+    if (event?.type === "attachment" && listing?.type === "skill_listing") {
+      if (event.isSidechain || event.sessionId !== entry.tally.session) return;
+      const at = typeof event.timestamp === "string" ? Date.parse(event.timestamp) : NaN;
+      if (!inWindow(at, days) || (entry.listing && entry.listing.at > at)) return;
+      entry.listing = listing.isInitial === true && typeof listing.content === "string"
+        && Number.isSafeInteger(listing.skillCount) && listing.skillCount >= 0
+        ? { skills: listing.skillCount, chars: listing.content.length, at }
+        : undefined;
+      return;
+    }
+  }
   const parsed = claudeUsesInLine(line);
   if (!parsed) return;
   if (parsed.cwd && parsed.cwd !== entry.tally.cwd) entry.tally.cwd = own(parsed.cwd);
@@ -269,6 +293,7 @@ const SavedLog = z.object({
   agent: z.enum(["claude", "codex"]),
   cwd: z.string().max(4096),
   session: z.string().max(512),
+  listing: RecordedListingSchema.optional(),
   turn: z.array(z.string().max(512)).max(1000),
   skills: z.array(z.tuple([z.string().min(1).max(512), SavedSkill])).max(5000),
 });
@@ -299,6 +324,7 @@ function saveLog(path: string, entry: Entry, days: DayWindow): SavedLogEntry {
     agent: entry.tally.agent,
     cwd: entry.tally.cwd,
     session: entry.tally.session,
+    listing: entry.listing && inWindow(entry.listing.at, days) ? entry.listing : undefined,
     turn: [...entry.turnSkills],
     skills,
   };
@@ -345,7 +371,7 @@ function restoreLog(raw: unknown, days: DayWindow): [string, Entry] | null {
   }
   return [
     log.path,
-    { kind: log.kind, ino: log.ino, size: log.size, mtimeMs: log.mtimeMs, offset: log.offset, skipping: log.skipping, tally: { agent: log.agent, cwd: log.cwd, session: log.session, skills }, turnSkills: new Set(log.turn) },
+    { kind: log.kind, listing: log.listing, ino: log.ino, size: log.size, mtimeMs: log.mtimeMs, offset: log.offset, skipping: log.skipping, tally: { agent: log.agent, cwd: log.cwd, session: log.session, skills }, turnSkills: new Set(log.turn) },
   ];
 }
 
@@ -609,6 +635,20 @@ export function usageSummary(installedNames: readonly string[], days: number, no
 
 /** Whether a logged name counts: a name a person typed (`/model`) that no skill has is a command, not a skill. */
 export type KeepName = (name: string, modelUses: number) => boolean;
+
+/** Never borrow an observation from a helper, another login or an approximate folder match. */
+export function recordedListing(accountDir: string, sessionIds: readonly string[]): RecordedListing | undefined {
+  if (!sessionIds.length) return;
+  const projects = join(accountDir, "projects");
+  let match: Entry | undefined;
+  for (const [path, entry] of cache) {
+    if (entry.kind !== "claude" || !sessionIds.includes(entry.tally.session) || dirname(dirname(path)) !== projects) continue;
+    if (match) return;
+    match = entry;
+  }
+  const listing = match?.listing;
+  return listing && inWindow(listing.at, dayWindow(Date.now())) ? listing : undefined;
+}
 
 /** Skills used in the chats with these ids (Claude session ids, Codex thread ids). */
 export function chatUsage(sessionIds: readonly string[], keep: KeepName): Map<string, number> {

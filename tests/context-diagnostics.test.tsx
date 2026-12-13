@@ -28,7 +28,7 @@ it("refreshes the selected chat automatically, dismisses one warning episode, an
   const client = new QueryClient();
   let ui: ReactTestRenderer | undefined;
   const high: ContextDiagnostics = {
-    reading: { provider: "codex", model: "reported-model", used: 85, maximum: 100, percent: 85, change: 12, cachedInput: null, evidence: null },
+    reading: { provider: "codex", model: "reported-model", used: 85, maximum: 100, percent: 85, change: 12, cachedInput: null, evidence: null, skills: { locations: 91, extra: 78, partial: true } },
     warning: { id: "first", threshold: 80 },
   };
   fixture.context.mockResolvedValue(high);
@@ -43,6 +43,7 @@ it("refreshes the selected chat automatically, dismisses one warning episode, an
     await advance(2);
     expect(fixture.context).toHaveBeenCalledExactlyOnceWith({ agentId: "selected-chat" });
     expect(JSON.stringify(ui!.toJSON())).toContain("+12 tokens");
+    expect(JSON.stringify(ui!.toJSON())).toContain("13 distinct names across 91 locations · partial scan");
     await act(async () => ui!.root.findByProps({ label: "Handoff outline for a fresh chat" }).props.onPress());
     expect(fixture.copy).toHaveBeenCalledExactlyOnceWith(CONTEXT_HANDOFF);
     await act(async () => ui!.root.findByProps({ label }).props.onPress());

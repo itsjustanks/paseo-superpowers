@@ -60,8 +60,8 @@ export function claudeContextTokens(model: string | null | undefined, disable1m 
 }
 
 /** The characters Claude keeps whole in its skill list for a window of `contextTokens`. */
-export function claudeBudgetChars(contextTokens: number): number {
-  return Math.round(contextTokens * 0.01 * 4);
+export function claudeBudgetChars(contextTokens: number, fraction = 0.01): number {
+  return Math.round(contextTokens * fraction * 4);
 }
 
 const TEXT_KEYS = new Set(["name", "description", "when_to_use", "license", "compatibility", "argument-hint", "model"]);
@@ -239,10 +239,10 @@ export function listedText(header: Pick<SkillHeader, "description" | "whenToUse"
 export type ClaudeListing = "on" | "name-only" | "user-invocable-only" | "off" | "model-off";
 
 /** Characters one skill adds to Claude's listing every turn: name, capped description, a little punctuation. */
-export function claudeListingChars(name: string, header: Pick<SkillHeader, "description" | "whenToUse" | "disableModelInvocation">, state: ClaudeListing = "on"): number {
+export function claudeListingChars(name: string, header: Pick<SkillHeader, "description" | "whenToUse" | "disableModelInvocation">, state: ClaudeListing = "on", maxDescription = CLAUDE_DESC_CAP): number {
   if (header.disableModelInvocation || state === "off" || state === "user-invocable-only" || state === "model-off") return 0;
   if (state === "name-only") return name.length + 4;
-  return name.length + Math.min(listedText(header).length, CLAUDE_DESC_CAP) + 4;
+  return name.length + Math.min(listedText(header).length, maxDescription) + 4;
 }
 
 /** Characters one skill adds to Codex's catalogue: name, description (cut at 1,024) and its path. */

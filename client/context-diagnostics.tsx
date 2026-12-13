@@ -44,6 +44,7 @@ export function ContextDiagnostics({ theme, hostId, agentId, revision }: {
   const result = query.isError ? undefined : query.data;
   const reading = result?.reading;
   const warning = result?.warning;
+  const distinctSkills = reading?.skills ? reading.skills.locations - reading.skills.extra : 0;
   const evidence = reading?.evidence;
   const compaction = evidence?.compaction;
   return <>
@@ -74,7 +75,7 @@ export function ContextDiagnostics({ theme, hostId, agentId, revision }: {
         ? `Host instructions · ${tokens(reading.instructions.characters)} characters · ${tokens(reading.instructions.repeated)} in repeated lines of 32+ characters. Token cost unknown.`
         : "Instruction repetition and token overhead unknown."}</Meta>
       {reading.skills && <Meta theme={theme}>
-        Recent skill scan · {reading.skills.locations} locations · {reading.skills.extra} additional copies by name{reading.skills.partial ? " · partial scan" : ""}. This does not establish repeated prompt use.
+        {`Skill scan · ${distinctSkills} distinct ${distinctSkills === 1 ? "name" : "names"} across ${reading.skills.locations} ${reading.skills.locations === 1 ? "location" : "locations"}${reading.skills.partial ? " · partial scan" : ""}. Copies on disk don’t indicate repeated context use.`}
       </Meta>}
     </> : <Note theme={theme}>{query.isPending ? "Reading provider context…" : "Context usage unavailable. Refresh to retry."}</Note>}
   </>;

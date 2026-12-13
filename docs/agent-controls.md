@@ -51,7 +51,7 @@ Contracts exported from `shared/agent-controls.ts`:
    tags and scalar metadata and retain only the summarized evidence. Cached input tokens are displayed
    when reported. Separately, diagnostics count characters in the host's appended instructions and in
    duplicate trimmed lines of at least 32 characters. Only counts are retained. After a matching preview,
-   the panel can also show the number of scanned skill locations and extra copies sharing a name for one
+   the panel can also show distinct skill names and their total installation locations for one
    minute. This reuses the matching index and never loads skill bodies. A duplicate location cannot
    establish that the same skill was injected twice. Attributable token costs remain unknown.
 4. The public SDK has no global/per-host agent admission or concurrency-setting API. Do not substitute an
