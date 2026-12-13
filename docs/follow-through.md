@@ -56,3 +56,37 @@ it fetches the latest whole turn and accepts entries carrying that exact ID. Mis
 turns are skipped. A card can include a context warning when the provider supplies both counts.
 Open **Agent controls** in the chat for [context readings and a handoff template](agent-controls.md).
 [Skill suggestions](skill-matching.md) have their own host preferences.
+
+## GitHub Actions
+
+In **Tools → Settings → Agent controls → Follow-through**, set **GitHub Actions** to
+**Resume unfinished work**. This is a host-wide opt-in, independent of report visibility.
+It requires Git, an authenticated GitHub CLI on the daemon's PATH, a local GitHub.com
+origin and Paseo's public queue API. A follow-up uses the original chat's model,
+account, tools and permissions. It can incur provider charges.
+
+On the next interactive open, enabled guidance teaches the agent to finish a blocked turn
+with a separate line containing `CI pending: <full 40-character HEAD SHA>`. An explicit
+handoff works with any provider. A final response reporting pending or failed checks
+after an observed Git push or GitHub CLI check can also qualify. No historical chat
+scan runs when you enable the setting.
+
+The host checks GitHub check runs and commit statuses for the exact local commit.
+Waiting uses no model calls. Empty results keep waiting. Incomplete results, missing
+access and network errors never count as success. After two consistent terminal
+readings the plugin checks the checkout, original turn, chat, permission requests
+and queue again. A pass asks the agent to recheck reviews and finish the requested task.
+Failure or cancellation asks it to inspect the logs, diagnose the cause and repair only
+what was requested. Job names and log contents never become automatic instructions.
+The watcher grants no approval to merge, deploy or bypass checks.
+
+- Sending another message or closing or archiving the chat cancels the watch. Switching
+  the setting off cancels all pending watches. Already submitted turns are unaffected.
+- The host watches up to 16 chats for six hours, normally polling every 45 seconds.
+  Six consecutive read failures stop a watch. Follow-ups are limited to one per commit
+  per chat within six hours and three automated commits in a chain.
+- A private journal in the plugin data directory holds target IDs, repository details,
+  paths, deadlines and delivery receipts. It contains no prompts or CI logs. After
+  reload, pending watches rebind on the next lifecycle event or host status request.
+- Paseo cannot atomically check chat state and send. A racing turn can queue the
+  follow-up. A lost send acknowledgement is never automatically replayed.

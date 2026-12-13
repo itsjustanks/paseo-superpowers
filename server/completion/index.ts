@@ -4,10 +4,12 @@ import type { PluginHookAgent, PluginServerContext, PluginTurnOutcome } from "@g
 import { completionCapture, completionKind, completionSchema, completionSettings, type Completion } from "../../shared/completion";
 import { contextPercent } from "../../shared/agent-controls";
 import { withDeadline } from "../memories/run";
+import { createCiWatch } from "./ci";
+import { ciHint } from "./github-ci";
 import { CaptureIndex } from "./captures";
 import { exactTurn, inspectTurn, type TurnItem, type TurnPage } from "./turn";
 
-type Agent = Pick<PluginHookAgent, "id" | "parentAgentId" | "cwd" | "workspaceId"> & { background?: boolean };
+type Agent = Pick<PluginHookAgent, "id" | "provider" | "parentAgentId" | "cwd" | "workspaceId"> & { background?: boolean };
 type Event = { agent: Agent; turnId: string | null };
 type End = Event & { outcome: PluginTurnOutcome; timeline?: readonly TurnItem[] };
 type WorkerStatus = "active" | "finished" | "failed" | "canceled";
@@ -32,11 +34,11 @@ const guidance = [
   "End with changes, checks and outstanding work. For visible UI changes, include current labelled screenshots. Save redacted PNG/JPEG files (≤512 KiB) under $PASEO_THREAD_STORAGE/reviews/ when available. Link as ![Phone](reviews/unique-name.png). Include desktop for responsive work. Explain missing evidence.",
 ].join(" ");
 
-export function guideSession(request: Open) {
+export function guideSession(request: Open, ci = false) {
   if (request.purpose !== "interactive" || request.background || request.untrusted || !request.agentId) return;
   const existing = request.appendSystemPrompt ?? [];
-  if (existing.includes(guidance)) return;
-  return { ...request, appendSystemPrompt: [...existing, guidance] };
+  if (existing.some(value => value.startsWith(guidance))) return;
+  return { ...request, appendSystemPrompt: [...existing, ci ? guidance + " " + ciHint : guidance] };
 }
 
 // Both SDK generations deliver these lifecycle events via server.on. In 0.20
@@ -76,9 +78,13 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
     const result = await settings.read();
     return result.status === "ready" ? result.values : undefined;
   }
+  const ci = createCiWatch(async () => !!(await prefs())?.ciFollowThrough);
+  const unsubscribe = settings.subscribe?.(state => {
+    if (state.status === "ready" && !state.values.ciFollowThrough) ci.disable();
+  });
   const removeGuide = (server as OpenHost).addHook?.("agent.open.before", async ({ request }) => {
-    const next = guideSession(request);
-    if (next && (await prefs().catch(() => undefined))?.guidance && !disposed) return next;
+    const options = await prefs().catch(() => undefined);
+    if (options?.guidance && !disposed) return guideSession(request, options.ciFollowThrough);
   });
   server.handle(completionCapture, ({ agentId, id }) => index.read(agentId, id));
   function schedule(s: State, ms = settle) {
@@ -183,12 +189,17 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
     s.ended = Date.now();
     s.api = api;
     try {
-      const mode = (await prefs())?.reports;
+      const options = await prefs();
       if (!current(s)) return;
-      if (!mode || mode === "off") return remember(s);
+      if (!options || (options.reports === "off" && !options.ciFollowThrough)) return remember(s);
+      const mode = options.reports;
       const rows = await readTurn(api, event);
       if (!current(s)) return;
       if (!rows?.length) return remember(s);
+      if (options.ciFollowThrough && outcome.kind === "completed") {
+        void ci.observe(api, agent, turnId, rows).catch(() => { /* No verified GitHub checkout. */ });
+      }
+      if (mode === "off") return remember(s);
       const { work, images, ...details } = inspectTurn(rows);
       if ((mode === "visual" && !details.visual) ||
           (!work && !s.workers.size && outcome.kind === "completed")) return remember(s);
@@ -206,6 +217,7 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
   }
 
   function retire(id: string) {
+    ci.cancel(id);
     const active = roots.get(id);
     if (active) forget(active);
     const owner = owners.get(id);
@@ -217,18 +229,27 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
     index.clear(id);
   }
   const remove = [
-    server.on("agent.turn_started", event => { start(event); }),
-    server.on("agent.turn_ended", (event, { paseo }) => end(event as unknown as End, paseo)),
-    server.on("agent.archived", ({ agent }) => retire(agent.id)),
-    server.on("agent.closed", ({ agent }) => retire(agent.id)),
+    server.on("agent.turn_started", (event, ctx) => {
+      ci.bind(ctx?.paseo);
+      ci.cancel(event.agent.id);
+      start(event);
+    }),
+    server.on("agent.turn_ended", (event, { paseo }) => {
+      ci.bind(paseo);
+      return end(event as unknown as End, paseo);
+    }),
+    server.on("agent.archived", ({ agent }, ctx) => { ci.bind(ctx?.paseo); retire(agent.id); }),
+    server.on("agent.closed", ({ agent }, ctx) => { ci.bind(ctx?.paseo); retire(agent.id); }),
   ];
-  return () => {
+  return Object.assign(() => {
     if (disposed) return;
     disposed = true;
     for (const s of roots.values()) forget(s);
     index.clear();
     finished.clear();
+    ci.dispose();
+    unsubscribe?.();
     removeGuide?.();
     remove.forEach(off => off());
-  };
+  }, { bindCi: ci.bind });
 }

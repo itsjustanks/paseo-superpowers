@@ -190,7 +190,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(monitorSnapshot, runtime.monitor.snapshot);
   server.handle(monitorStop, runtime.monitor.stop);
   server.handle(monitorForceStop, runtime.monitor.forceStop);
-  server.handle(rpc.linkStatus, (_input, context) => runtime.withContext(context, () => runtime.links.status()));
+  const closeCompletion = registerCompletion(server);
+  server.handle(rpc.linkStatus, (_input, context) => {
+    closeCompletion.bindCi(context.paseo);
+    return runtime.withContext(context, () => runtime.links.status());
+  });
   server.handle(rpc.linkSave, (profile, context) => runtime.withContext(context, () => runtime.links.save(profile)));
   server.handle(rpc.linkRemove, ({ id }, context) => runtime.withContext(context, () => runtime.links.remove(id)));
   server.handle(rpc.linkConnect, ({ id }, context) => runtime.withContext(context, () => runtime.links.connect(id)));
@@ -210,7 +214,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(peer.peerDisconnect, ({ id }, context) => runtime.withContext(context, () => runtime.peers.disconnect(id)));
   registerManagedFolders(server, join(paseoHome(), "managed-projects"));
   registerPredictionDiagnostics(server);
-  const closeCompletion = registerCompletion(server);
   const footprint = createSkillFootprint();
   const closeAgentControls = registerAgentControls(server, { footprint });
   const closeMatching = registerRequestMatching(server, { footprint });
