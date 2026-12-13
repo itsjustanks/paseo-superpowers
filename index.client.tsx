@@ -1,3 +1,4 @@
+import { registerCompletionCard } from "./client/completion";
 import { registerMcpAppResults } from "./client/mcp-app-result";
 import { registerVisualComparison } from "./client/visual-comparison";
 import { registerMatchingClient } from "./client/request-matching";
@@ -248,6 +249,7 @@ export default function contribute(client: PluginClientContext) {
   const removeChatMentions = typeof client.addAttachmentSource === "function" ? registerChatMentionComposer(client) : undefined;
   const removeAppResults = registerMcpAppResults(client);
   const removeInspectionImages = registerInspectionImages(client);
+  const removeCompletion = registerCompletionCard(client);
   const removeVisualComparison = registerVisualComparison(client);
   const removePills = registerHealthPills(client);
   const closeSessionActions = registerSessionActions(client);
@@ -255,7 +257,7 @@ export default function contribute(client: PluginClientContext) {
   const frame = frameScreens(tab => openMainScreen(client, MAIN_SCREEN, tab === "overview" ? {} : { tab }), openDestination);
   const closeMemories = contributeMemories(client, frame);
   const closeConnectors = contributeConnectors(client, frame);
-  return () => { removeAppResults(); removeMatching(); removeVisualComparison(); removeInspectionImages(); closeSetupSettings?.(); removeChatMentions?.(); closeSessionActions(); closeProviderNavigation(); closeBots(); removeMachinePicker?.(); removeReplyDraft?.(); void removeNestedSidebar?.(); closeMemories(); closeConnectors(); stopCrossDaemonSync(); removePills(); void removeAttachments(); };
+  return () => { removeAppResults(); removeMatching(); removeCompletion?.(); removeVisualComparison(); removeInspectionImages(); closeSetupSettings?.(); removeChatMentions?.(); closeSessionActions(); closeProviderNavigation(); closeBots(); removeMachinePicker?.(); removeReplyDraft?.(); void removeNestedSidebar?.(); closeMemories(); closeConnectors(); stopCrossDaemonSync(); removePills(); void removeAttachments(); };
 }
 
 /** Asks the daemon for a fresh health check; the screen, panel and sidebar dot then read it. A failure just opens the page as it is. */

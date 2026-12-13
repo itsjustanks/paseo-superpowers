@@ -1,3 +1,4 @@
+import { CompletionSettings } from "./completion";
 import { SkillMatchingSettings } from "./request-matching";
 import { useQuery } from "@tanstack/react-query";
 import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -65,6 +66,7 @@ export function ToolsSettings({ selected, go, ...props }: Props) {
       </View></SettingsCard></SettingsSection>)}
       {hostEditor && <HostsSettings {...props} category={hostEditor} openModal={() => go("connections", "sandboxes")} />}
       {route === "skill-matching" && <SkillMatchingSettings {...props} />}
+      {route === "agent-controls" && <CompletionSettings />}
       {route === "agent-controls" && <AgentControlsSettings {...props} />}
       {route === "composer-predictions" && <ComposerPredictionsSettings {...props} />}
       {route === "bot-approvals" && <BotApprovals {...props} />}

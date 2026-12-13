@@ -1,3 +1,5 @@
+import { createSkillFootprint } from "./server/context-footprint";
+import { registerCompletion } from "./server/completion";
 import { subscriptionQuotas } from "./shared/subscription-accounts";
 import { readSubscriptionQuotas } from "./server/subscription-quotas";
 import { registerMcpApps } from "./server/mcp-apps";
@@ -208,8 +210,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(peer.peerDisconnect, ({ id }, context) => runtime.withContext(context, () => runtime.peers.disconnect(id)));
   registerManagedFolders(server, join(paseoHome(), "managed-projects"));
   registerPredictionDiagnostics(server);
-  const closeAgentControls = registerAgentControls(server);
-  const closeMatching = registerRequestMatching(server);
+  const closeCompletion = registerCompletion(server);
+  const footprint = createSkillFootprint();
+  const closeAgentControls = registerAgentControls(server, { footprint });
+  const closeMatching = registerRequestMatching(server, { footprint });
   registerProjects(server);
   registerProjectReadme(server);
   registerProjectFileActions(server);
@@ -237,7 +241,7 @@ export default function contribute(server: PluginServerContext) {
   return () => stopActiveWork({
     cross: stopCrossDaemon, recovery: closeRecovery,
     housekeeping: () => runtime.housekeeper.close(),
-    cancel: [closeMcpApps, closeMatching, closeSecrets, closeAgentControls, closeBots, () => closeOperations?.(), () => diskBrowser.close(), closeGuests, closeMemories, closeConnectors, removeHooks, removeDefaultInstructions, removeResourceGuidance, () => { if (typeof offArchived === "function") offArchived(); }, unsubscribe,
+    cancel: [closeCompletion, closeMcpApps, closeMatching, closeSecrets, closeAgentControls, closeBots, () => closeOperations?.(), () => diskBrowser.close(), closeGuests, closeMemories, closeConnectors, removeHooks, removeDefaultInstructions, removeResourceGuidance, () => { if (typeof offArchived === "function") offArchived(); }, unsubscribe,
       () => health.close(), () => runtime.guard?.close(), () => runtime.processes.close()],
     close: [ () => runtime.disk.close(), () => runtime.links.close(), () => runtime.peers.close(), () => runtime.transfers.close()],
   }).then(() => undefined);

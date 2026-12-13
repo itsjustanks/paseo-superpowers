@@ -119,11 +119,32 @@ async function readImage(root: string, agentId: string, relative: string): Promi
 export async function loadComparisonImage(input: unknown, root = STORAGE_ROOT): Promise<{ uri: string }> {
   try {
     const { agentId, path } = compareImageRpc.input.parse(input);
-    const data = await readImage(root, agentId, path);
+    const { uri } = await checkedImage(root, agentId, path);
+    return { uri };
+  } catch { throw Error(REFUSAL); }
+}
+
+// Only a path explicitly referenced by the current assistant turn may enter this
+// reader. The workspace root and chat ID come from the daemon, never from the RPC.
+export async function loadTurnImage(agentId: string, cwd: string, path: string) {
+  if (!path.startsWith(".paseo/captures/")) {
+    if (!compareImageRpc.input.safeParse({ agentId, path }).success) throw Error(REFUSAL);
+    return checkedImage(STORAGE_ROOT, agentId, path);
+  }
+  const parsed = compareImageRpc.input.safeParse({ agentId, path: path.replace(".paseo/captures/", "reviews/") });
+  const [, , folder, file] = path.split("/");
+  if (!parsed.success || !file || !cwd.startsWith("/") || cwd === "/" || cwd.split("/").slice(1).some(s => !s || s === "." || s === "..") ||
+      !(folder === agentId || folder.startsWith(agentId + "-"))) throw Error(REFUSAL);
+  return checkedImage(cwd, ".paseo", path.slice(".paseo/".length));
+}
+
+async function checkedImage(root: string, directory: string, path: string) {
+  try {
+    const data = await readImage(root, directory, path);
     const png = /\.png$/i.test(path);
     const [width, height] = dimensions(data, png);
     if (!width || !height || width > COMPARE_MAX_DIMENSION || height > COMPARE_MAX_DIMENSION || width * height > COMPARE_MAX_PIXELS) throw Error();
-    return { uri: `data:image/${png ? "png" : "jpeg"};base64,${data.toString("base64")}` };
+    return { aspectRatio: width / height, uri: `data:image/${png ? "png" : "jpeg"};base64,${data.toString("base64")}` };
   } catch { throw Error(REFUSAL); }
 }
 

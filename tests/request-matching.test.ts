@@ -1,7 +1,7 @@
 import { afterAll, describe, it, expect, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, symlink, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { MatchingSettingsSchema, rankSkills, references, byteLength, previewMatches, type SkillMetadata } from "../shared/request-matching";
+import { draftMatchQuery, MatchingSettingsSchema, rankSkills, references, byteLength, previewMatches, type SkillMetadata } from "../shared/request-matching";
 import { readMetadata, projectRoots, INDEX_LIMIT } from "../server/request-matching/metadata";
 import { registerRequestMatching } from "../server/request-matching";
 import { applyMatches } from "../client/request-matching/composer";
@@ -14,6 +14,17 @@ const skill = (name: string, description = "Deploy applications to Vercel"): Ski
 async function fixture() { await mkdir(".matching-test", { recursive: true }); return mkdtemp(join(process.cwd(), ".matching-test", "case-")); }
 
 describe("deterministic metadata ranking", () => {
+  it("defaults automatic suggestions on for saved matching settings and keeps the master default off", () => {
+    expect(MatchingSettingsSchema.parse({ enabled: true, maxMatches: 2 })).toMatchObject({ enabled: true, automaticSuggestions: true, maxMatches: 2 });
+    expect(MatchingSettingsSchema.parse({}).enabled).toBe(false);
+    expect(MatchingSettingsSchema.parse({ enabled: true, automaticSuggestions: false }).automaticSuggestions).toBe(false);
+  });
+  it("extracts only useful terms for automatic previews", () => {
+    for (const prompt of ["", "please help me", "sounds good", "vercel", " /deploy vercel now", "x".repeat(16_001), "deploy vercel" + references([skill("vercel")])]) {
+      expect(draftMatchQuery(prompt)).toBeUndefined();
+    }
+    expect(draftMatchQuery(" Please deploy this with Vercel! ")).toBe("deploy vercel");
+  });
   it("gates off, acknowledgements, generic prompts and irrelevant requests", () => {
     for (const prompt of ["yes", "okay continue", "please help me", "fix code", "tell a joke"]) expect(rankSkills(prompt, [skill("vercel")], settings)).toEqual([]);
     expect(rankSkills("deploy vercel", [skill("vercel")], { ...settings, enabled: false })).toEqual([]);
@@ -92,12 +103,14 @@ describe("scoped composer consent", () => {
 function serverFixture() {
   const metadata = vi.fn(async () => ({ skills: [] as SkillMetadata[], truncated: false }));
   const handlers = new Map<string, Function>();
-  const state = { status: "ready", values: { ...settings } };
+  const state = { status: "ready", revision: "one", values: { ...settings } };
   const hook = vi.fn(); const commands = vi.fn(async () => ({ error: null, commands: [] as { name: string; kind?: string }[] }));
   const agent = { cwd: process.cwd(), provider: "codex", archivedAt: null as string | null };
   const api = { agents: { ref: () => ({ refresh: async () => ({ agent }), commands }), create: vi.fn() }, config: { get: async () => ({ config: {} }), patch: vi.fn() } };
   const dispose = registerRequestMatching({ registerSettings: () => ({ read: async () => state }), handle: (contract: { name: string }, handler: Function) => handlers.set(contract.name, handler), before: hook, on: hook } as unknown as PluginServerContext, { metadata });
-  return { metadata, state, commands, agent, api, hook, dispose, preview: (refresh = false) => handlers.get(previewMatches.name)!({ agentId: "chat", prompt: "deploy vercel", refresh }, { paseo: api }) };
+  return { metadata, state, commands, agent, api, hook, dispose,
+    preview: (refresh = false, automatic?: { revision: string }, prompt = "deploy vercel") =>
+      handlers.get(previewMatches.name)!({ agentId: "chat", prompt, refresh, automatic }, { paseo: api }) };
 }
 describe("public RPC fallback semantics", () => {
   it("uses only installed private or confirmed native metadata, caches scans and refreshes explicitly", async () => {
@@ -124,14 +137,36 @@ describe("public RPC fallback semantics", () => {
     f.dispose(); await expect(f.preview()).rejects.toThrow("stopped");
     expect(f.api.agents.create).not.toHaveBeenCalled(); expect(f.api.config.patch).not.toHaveBeenCalled();
   });
-  it("reports unsupported providers and unknown or failed native skill metadata", async () => {
+  it("uses private imports across providers and warns about unknown or failed native skill metadata", async () => {
     const f = serverFixture(); f.agent.provider = "opencode";
-    expect((await f.preview()).note).toContain("supports Claude and Codex"); expect(f.commands).not.toHaveBeenCalled();
+    f.metadata.mockResolvedValue({ skills: [skill("vercel"), { ...skill("private-vercel"), source: "tools" }], truncated: false });
+    const found = await f.preview(false, { revision: "one" });
+    expect(found.note).toContain("private Tools imports only");
+    expect(found.matches.map((s: SkillMetadata) => s.name)).toEqual(["private-vercel"]);
+    expect(f.commands).not.toHaveBeenCalled();
+    expect(f.metadata.mock.calls[0]).toEqual([[expect.objectContaining({ private: true })]]);
     f.agent.provider = "codex"; f.commands.mockResolvedValue({ error: null, commands: [{ name: "vercel" }] });
     expect((await f.preview()).note).toContain("did not report typed");
     f.commands.mockResolvedValue({ error: "unsupported", commands: [] } as any);
     expect((await f.preview()).note).toContain("could not confirm");
     f.agent.archivedAt = "now"; await expect(f.preview()).rejects.toThrow("unavailable");
+  });
+  it("gates automatic requests against current settings and skips forced refreshes", async () => {
+    const f = serverFixture();
+    const automatic = { revision: "one" };
+    f.state.values.automaticSuggestions = false;
+    expect((await f.preview(false, automatic)).matches).toEqual([]);
+    f.state.values.automaticSuggestions = true;
+    expect((await f.preview(false, { revision: "old" })).matches).toEqual([]);
+    expect((await f.preview(false, automatic, "thanks")).matches).toEqual([]);
+    expect(f.commands).not.toHaveBeenCalled();
+    expect(f.metadata).not.toHaveBeenCalled();
+    await f.preview(false, automatic);
+    await f.preview(true, automatic);
+    expect(f.metadata).toHaveBeenCalledOnce();
+    f.state.values.automaticSuggestions = false;
+    await f.preview(true);
+    expect(f.metadata).toHaveBeenCalledTimes(2);
   });
 });
 

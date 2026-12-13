@@ -6,6 +6,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { PaseoApi } from "@getpaseo/client";
 import { registerAgentControls, readAgentDiagnostics, parseCategoryAnswer } from "../server/agent-controls";
 import { AGENT_CONTROLS_DEFAULTS, AgentControlsSettingsSchema, agentControlsSettings, agentControlsDiagnostics, suggestSkillCategory, contextPercent, familyCategory } from "../shared/agent-controls";
+import { contextDiagnostics } from "../shared/context-diagnostics";
 
 let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "agent-controls-test-")); });
@@ -72,6 +73,18 @@ describe("native agent controls", () => {
     expect(await readAgentDiagnostics(f.api, f.state.values, "chat")).toMatchObject({ running: 1, runningCountComplete: true, gitThrottle: { maxProcessConcurrency: 2 }, context: { percent: 80, warning: true, status: "idle" } });
     expect(f.create).not.toHaveBeenCalled(); expect(f.run).not.toHaveBeenCalled(); expect(f.patch).not.toHaveBeenCalled();
     expect((await readAgentDiagnostics(f.api, null, "chat")).context?.warning).toBe(false);
+  });
+  it("registers ongoing context diagnostics with the host threshold and existing cleanup", async () => {
+    const f = setup({ contextWarningPercent: 75 });
+    const read = f.handlers.get(contextDiagnostics.name)!;
+    expect(await read({ agentId: "chat" }, { paseo: f.api })).toMatchObject({
+      reading: { percent: 80 }, warning: { threshold: 75 },
+    });
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.patch).not.toHaveBeenCalled();
+    f.dispose();
+    expect(await read({ agentId: "chat" }, { paseo: f.api })).toEqual({ reading: null, warning: null });
   });
   it("reports partial listings and unavailable SDK operations truthfully", async () => {
     const f = setup();
