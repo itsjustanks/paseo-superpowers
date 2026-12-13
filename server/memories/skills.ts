@@ -5,15 +5,12 @@ import { readLock, type LockFile, type LockRead } from "../../shared/memories/sk
 import { codexSkillEnabled } from "../../shared/memories/codex-skills-toml";
 import { fileKind } from "../../shared/memories/skill-files";
 import {
-  claudeBudgetChars,
   claudeListingChars,
   codexListingChars,
   nameKey,
   parseSkillMd,
   skillMdRunsCommands,
   skillProblems,
-  tokensForChars,
-  type ClaudeListing,
   type SkillHeader,
   type SkillProblem,
 } from "../../shared/memories/skill-md";
@@ -27,6 +24,7 @@ import { Probe, sha256 } from "./files";
 import { versionControlled } from "./git";
 import { readMemoriesSettings } from "./settings";
 import { paseoBundle } from "./paseo-bundle";
+import { claudeCost, claudeState, codexCost, hasNativeRoot } from "./skill-listing";
 import { claudeWindows, type AccountWindow } from "./skill-models";
 import { readAdded, type AddedRecord } from "./skill-records";
 import { READ_ONLY_ROOTS, projectRoots, userRoots, type RootKind, type SkillRoot } from "./skill-roots";
@@ -81,6 +79,7 @@ export type SkillsDiscovery = {
   skills: InternalSkill[];
   byId: Map<string, InternalSkill>;
   costs: ListingCost[];
+  windows: Map<string, AccountWindow>;
   findings: Finding[];
   fixes: Map<string, FixPlan>;
   nextStep?: NextStep;
@@ -289,20 +288,6 @@ async function readRoot(root: SkillRoot): Promise<RootEntry[]> {
 
 // ------------------------------------------------------------------ settings each agent keeps per skill
 
-type ClaudeOverrides = Record<string, string>;
-
-async function claudeOverrides(probe: Probe, dir: string): Promise<ClaudeOverrides> {
-  const text = await probe.text(join(dir, "settings.json"));
-  if (!text) return {};
-  try {
-    const value = (JSON.parse(text) as { skillOverrides?: unknown }).skillOverrides;
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, state]) => typeof state === "string")) as ClaudeOverrides;
-  } catch {
-    return {};
-  }
-}
-
 function combine(states: string[]): string {
   const set = new Set(states);
   if (set.size === 0) return "on";
@@ -501,8 +486,7 @@ export async function discoverSkills(paseo: Paseo | null, { refresh = false } = 
   // Who, where from, and what may be done.
   const claudeAccounts = accounts.accounts.filter((account) => account.agent === "claude" && account.exists);
   const codexAccounts = accounts.accounts.filter((account) => account.agent === "codex" && account.exists);
-  const overrides = new Map<string, ClaudeOverrides>();
-  for (const account of claudeAccounts) overrides.set(account.id, await claudeOverrides(probe, account.dir));
+  const windows = await claudeWindows(paseo, accounts, probe);
   const codexConfigs = new Map<string, string>();
   for (const account of codexAccounts) codexConfigs.set(account.id, (await probe.text(join(account.dir, "config.toml"))) ?? "");
 
@@ -559,20 +543,17 @@ export async function discoverSkills(paseo: Paseo | null, { refresh = false } = 
 
     // State per agent.
     if (skill.claudeAccounts.length) {
-      const states = skill.claudeAccounts.map((id) => {
-        const value = home.kind === "claude-plugin" ? undefined : overrides.get(id)?.[skill.name];
-        const base = value === "off" || value === "name-only" || value === "user-invocable-only" ? value : "on";
-        return base === "on" && skill.header.disableModelInvocation ? "model-off" : base;
-      });
-      skill.state.claude = combine(states);
+      skill.state.claude = combine(skill.claudeAccounts.map(id => claudeState(skill, windows.get(id))));
     }
     if (skill.codexAccounts.length) {
       skill.state.codex = combine(skill.codexAccounts.map((id) => (codexSkillEnabled(codexConfigs.get(id) ?? "", skill.header.name || skill.folder, skillMdPaths(skill)) ? "on" : "off")));
     }
 
-    // Listing cost (one account's view; the costs below add them up per account).
-    const claudeState = (skill.state.claude ?? "on") as ClaudeListing | "mixed";
-    skill.listing.claude = skill.readBy.includes("claude") ? claudeListingChars(skill.name, skill.header, claudeState === "mixed" ? "on" : claudeState) : 0;
+    // The untrimmed detail view shows the largest applicable account estimate.
+    skill.listing.claude = Math.max(0, ...skill.claudeAccounts.map((id) => {
+      const window = windows.get(id);
+      return claudeListingChars(skill.name, skill.header, claudeState(skill, window), window?.maxDescription);
+    }));
     skill.listing.codex = skill.readBy.includes("codex") && skill.state.codex !== "off" ? codexListingChars(skill.folder, skill.description, skill.skillMd) : 0;
 
     if (provenance === "tools-library") {
@@ -625,19 +606,17 @@ export async function discoverSkills(paseo: Paseo | null, { refresh = false } = 
     }
   }
 
-  // Costs: per Claude and Codex account, each real folder once.
-  const windows = await claudeWindows(paseo, accounts, probe);
+  // Account inventory excludes project skills. Panels apply the same estimator with their own scope.
   const costs: ListingCost[] = [];
   for (const account of claudeAccounts) {
     const mine = skills.filter((skill) => skill.scope !== "project" && skill.claudeAccounts.includes(account.id));
-    const chars = mine.reduce((sum, skill) => sum + claudeListingFor(skill, overrides.get(account.id) ?? {}, account.id), 0);
-    costs.push(cost("claude", account.id, account.label, mine.filter((skill) => claudeListingFor(skill, overrides.get(account.id) ?? {}, account.id) > 0).length, chars, windows.get(account.id)));
+    costs.push(claudeCost(account.id, account.label, mine, windows.get(account.id)));
   }
   for (const account of codexAccounts) {
     const config = codexConfigs.get(account.id) ?? "";
     const mine = skills.filter((skill) => skill.scope !== "project" && skill.codexAccounts.includes(account.id) && hasNativeRoot(skill, "codex", account.id) && codexSkillEnabled(config, skill.header.name || skill.folder, skillMdPaths(skill)));
     const chars = mine.reduce((sum, skill) => sum + codexListingChars(skill.folder, skill.description, skill.skillMd), 0);
-    costs.push(cost("codex", account.id, account.label, mine.length, chars, undefined));
+    costs.push(codexCost(account.id, account.label, mine.length, chars));
   }
 
   // Worth a look.
@@ -657,6 +636,7 @@ export async function discoverSkills(paseo: Paseo | null, { refresh = false } = 
     skills,
     byId: new Map(skills.map((skill) => [skill.id, skill])),
     costs,
+    windows,
     findings,
     fixes,
     ...(nextStep ? { nextStep } : {}),
@@ -675,34 +655,6 @@ export async function discoverSkills(paseo: Paseo | null, { refresh = false } = 
 /** Every path Codex may know this skill's SKILL.md by: the real one and one through each place it is found. */
 export function skillMdPaths(skill: Pick<InternalSkill, "skillMd" | "locations">): string[] {
   return [...new Set([skill.skillMd, ...skill.locations.map((location) => join(location.path, "SKILL.md"))])];
-}
-
-function hasNativeRoot(skill: InternalSkill, provider: "claude" | "codex", accountId?: string): boolean {
-  return skill.roots.some(root => root.kind !== "tools-library" && root.agents.includes(provider)
-    && (!accountId || !root.accountId || root.accountId === accountId));
-}
-
-function claudeListingFor(skill: InternalSkill, overrides: ClaudeOverrides, accountId: string): number {
-  if (!hasNativeRoot(skill, "claude", accountId)) return 0;
-  const value = skill.homeRoot?.kind === "claude-plugin" ? undefined : overrides[skill.name];
-  const state: ClaudeListing = value === "off" || value === "name-only" || value === "user-invocable-only" ? value : "on";
-  return claudeListingChars(skill.name, skill.header, state);
-}
-
-/**
- * One account's list cost. Claude's budget comes from the window its agents
- * use (`window`); Codex's depends on its model's window, which this plugin
- * doesn't know, so its cost is a fact, never a warning.
- */
-export function cost(agent: string, accountId: string, label: string, count: number, chars: number, window: AccountWindow | undefined): ListingCost {
-  const tokens = agent === "claude" ? window?.contextTokens ?? null : null;
-  const budget = tokens ? claudeBudgetChars(tokens) : 0;
-  const note = agent === "claude"
-    ? tokens
-      ? `Claude keeps about ${budget.toLocaleString("en-US")} characters of skill descriptions whole${window?.model ? ` with ${window.model}` : ""}; projects can add more of their own.`
-      : "Claude keeps 1% of its model's window for skill descriptions; which model these agents use isn't known here, so this is shown as a fact only."
-    : "Codex keeps 2% of its model's window for its skill list; projects can add more of their own.";
-  return { agent, accountId, label, skills: count, chars, tokens: tokensForChars(chars), budgetChars: budget, overBudget: Boolean(tokens) && chars > budget, budgetKnown: Boolean(tokens), ...(window?.model && tokens ? { model: window.model } : {}), note };
 }
 
 type UsageSummary = ReturnType<typeof usageSummary>;
@@ -758,15 +710,19 @@ function skillFindings(
   // Lists over budget.
   for (const entry of costs) {
     if (!entry.overBudget || !entry.budgetKnown) continue;
-    add({ id: findingId("over-budget", entry.agent, entry.accountId ?? ""), kind: "over-budget", severity: "warn", sourceIds: [], message: `Claude's skill list (${entry.label}) is about ${entry.chars.toLocaleString("en-US")} characters, over the ${entry.budgetChars.toLocaleString("en-US")} it keeps whole${entry.model ? ` with ${entry.model}` : ""}; some descriptions get cut.`, action: { label: "See what costs the most", kind: "review" } });
+    const full = (entry.fullChars ?? entry.chars).toLocaleString("en-US");
+    const budget = entry.budgetChars.toLocaleString("en-US");
+    const estimate = entry.chars.toLocaleString("en-US");
+    add({ id: findingId("over-budget", entry.agent, entry.accountId ?? ""), kind: "over-budget", severity: "warn", sourceIds: [],
+      message: `Claude's full skill list (${entry.label}) needs about ${full} characters. The budget is ${budget}${entry.model ? ` with ${entry.model}` : ""}. Claude keeps the names and may omit descriptions, leaving about ${estimate} characters.`,
+      action: { label: "See what costs the most", kind: "review" } });
   }
 
   // Unused but costing: only once usage has been counted all the way through.
   if (usage && usageReady.state === "ready" && usageReady.complete) {
     const unused = skills.filter((skill) => skill.can.turnOff.length && (skill.listing.claude > 0 || skill.listing.codex > 0) && (skill.usage?.total ?? 0) === 0);
     if (unused.length) {
-      const chars = unused.reduce((sum, skill) => sum + Math.max(skill.listing.claude, skill.listing.codex), 0);
-      add({ id: findingId("unused", String(settings.skillsWindowDays)), kind: "unused", severity: "info", heuristic: true, sourceIds: unused.map((skill) => skill.id), message: `${plural(unused.length, "skill")} weren't used in the last ${settings.skillsWindowDays} days on this computer but are listed at the start of every chat (about ${tokensForChars(chars).toLocaleString("en-US")} tokens).`, action: { label: "Review them", kind: "review" } });
+      add({ id: findingId("unused", String(settings.skillsWindowDays)), kind: "unused", severity: "info", heuristic: true, sourceIds: unused.map((skill) => skill.id), message: `${plural(unused.length, "skill")} with no recorded use in the last ${settings.skillsWindowDays} days on this computer. Enabled skills may still appear in the list.`, action: { label: "Review them", kind: "review" } });
     }
   }
 }

@@ -1,4 +1,6 @@
 import { bbSkillNames } from "./bb-skills";
+import type { PaseoAgent } from "@getpaseo/client";
+import { sessionIdentity } from "../../shared/provider-subagents";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import fs from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -23,9 +25,10 @@ import { addSkill, previewSkill } from "./skill-add";
 import { forgetAdded } from "./skill-records";
 import { gitRoot } from "./git";
 import { projectRoots } from "./skill-roots";
-import { chatUsage, folderUsage, requestUsagePass, usageState, usageSummary } from "./skill-usage";
-import { agentWindow, claudeWindows, type AccountWindow } from "./skill-models";
-import { cost, discoverSkills, findSkill, forgetSkills, publicSkill, skillMdPaths, walkSkill, type InternalSkill, type SkillsDiscovery } from "./skills";
+import { chatUsage, folderUsage, recordedListing, requestUsagePass, usageState, usageSummary } from "./skill-usage";
+import { agentWindow, type AccountWindow } from "./skill-models";
+import { claudeCost, codexCost } from "./skill-listing";
+import { discoverSkills, findSkill, forgetSkills, publicSkill, skillMdPaths, walkSkill, type InternalSkill, type SkillsDiscovery } from "./skills";
 import { skillParentReason } from "./writable";
 import { createSkillLink, moveRefusal, moveToBackup, newSession, readCurrent, safeWrite, type Session } from "./write";
 
@@ -218,10 +221,10 @@ async function skillsFor(discovery: SkillsDiscovery, agent: string, accountId: s
 function costOf(discovery: SkillsDiscovery, agent: string, accountId: string | undefined, skills: InternalSkill[], window?: AccountWindow): ListingCost | undefined {
   const base = discovery.costs.find((entry) => entry.agent === agent && (!accountId || entry.accountId === accountId));
   if (!base) return undefined;
-  const chars = skills.reduce((sum, skill) => sum + (agent === "claude" ? skill.listing.claude : skill.listing.codex), 0);
-  const count = skills.filter((skill) => (agent === "claude" ? skill.listing.claude : skill.listing.codex) > 0).length;
-  const known = window ?? (base.budgetKnown ? { contextTokens: base.budgetChars / 0.04, ...(base.model ? { model: base.model } : {}), from: "settings" as const } : undefined);
-  return { ...cost(agent, base.accountId ?? "", base.label, count, chars, agent === "claude" ? known : undefined), note: "Including this project's own skills." };
+  const id = base.accountId ?? "";
+  if (agent === "claude") return claudeCost(id, base.label, skills, window ?? discovery.windows.get(id));
+  const listed = skills.filter(skill => skill.listing.codex > 0);
+  return codexCost(id, base.label, listed.length, listed.reduce((sum, skill) => sum + skill.listing.codex, 0));
 }
 
 function named(discovery: SkillsDiscovery, counts: Map<string, number>) {
@@ -244,7 +247,7 @@ function keepFor(discovery: SkillsDiscovery): (name: string, modelUses: number) 
   return (name, modelUses) => modelUses > 0 || known.has(name.toLowerCase()) || known.has(name.toLowerCase().split(":").pop() ?? "");
 }
 
-type AgentFacts = { sessionIds: string[]; cwd?: string; createdAt?: number; provider?: string; model?: string };
+type AgentFacts = { sessionIds: string[]; contextTokens?: number; cwd?: string; createdAt?: number; provider?: string; model?: string };
 
 /** What Paseo says about one agent: its chat ids (Claude session, Codex thread) when the SDK has them. Never throws. */
 async function agentFacts(paseo: Paseo, agentId: string): Promise<AgentFacts | null> {
@@ -253,15 +256,18 @@ async function agentFacts(paseo: Paseo, agentId: string): Promise<AgentFacts | n
   try {
     const handle = agents.ref(agentId);
     if (handle.refresh) await withDeadline(handle.refresh(), "the agent's details", 5_000);
-    const snap = handle.current?.() as { cwd?: string; createdAt?: string; provider?: string; model?: string | null; persistence?: { sessionId?: string; nativeHandle?: string } | null } | null | undefined;
-    if (!snap) return null;
+    const snap = handle.current?.() as PaseoAgent | null | undefined;
+    if (!snap || (snap.id && snap.id !== agentId) || !snap.provider) return null;
     const created = snap.createdAt ? Date.parse(snap.createdAt) : NaN;
+    const identity = sessionIdentity(snap);
+    const maximum = snap.lastUsage?.contextWindowMaxTokens;
     return {
-      sessionIds: [snap.persistence?.sessionId, snap.persistence?.nativeHandle].filter((value): value is string => typeof value === "string" && value.length > 0),
+      sessionIds: [identity.sessionId, identity.nativeHandle].filter((id): id is string => Boolean(id)),
+      ...(typeof maximum === "number" && Number.isSafeInteger(maximum) && maximum > 0 ? { contextTokens: maximum } : {}),
       ...(snap.cwd ? { cwd: snap.cwd } : {}),
       ...(Number.isFinite(created) ? { createdAt: created } : {}),
       ...(snap.provider ? { provider: snap.provider } : {}),
-      ...(snap.model ? { model: snap.model } : {}),
+      ...(identity.model ? { model: identity.model } : {}),
     };
   } catch {
     return null;
@@ -289,8 +295,12 @@ export async function handleSkillsAgent({ workspaceId, providerId, agentId }: { 
     }
   }
   // This agent's own model decides Claude's budget, when Paseo says which it is.
-  const window = agent === "claude" && account ? agentWindow(facts?.model, (await claudeWindows(paseo, discovery.accounts, new Probe())).get(account.id)) : undefined;
+  const matched = facts?.provider === providerId && facts.cwd === directory ? facts : null;
+  const window = agent === "claude" && account ? agentWindow(matched?.model, discovery.windows.get(account.id), matched?.contextTokens) : undefined;
   const listCost = costOf(discovery, agent, account?.id, skills, window);
+  const recorded = usageOn && agent === "claude" && account && matched
+    ? recordedListing(account.dir, matched.sessionIds)
+    : undefined;
   const here = await hereFor(directory);
   const shadows = shadowsHere(skills, here);
   return {
@@ -298,6 +308,7 @@ export async function handleSkillsAgent({ workspaceId, providerId, agentId }: { 
     directory,
     skills: skills.map((skill) => panelSkill(skill, agent, shadows, here)),
     ...(listCost ? { cost: listCost } : {}),
+    ...(recorded ? { recorded } : {}),
     chat,
     notes,
   };

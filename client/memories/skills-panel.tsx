@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import React from "react";
 import { Text, View } from "react-native";
 import { skillsAgent, skillsWorkspace } from "../../shared/memories/skill-contracts";
-import { SKILLS_PLAIN as S, plainWordsFromChars } from "../../shared/memories/skills-plain";
+import { SKILLS_PLAIN as S, listingLine } from "../../shared/memories/skills-plain";
 import { KEY, QueryState } from "./data";
 import { usePlain } from "./mode";
 import { canOpenScreen } from "./screens";
@@ -11,8 +11,7 @@ import { openSkills } from "./skills-nav";
 import { Link, Meta, Section, Tag, useTokens } from "./ui";
 
 /**
- * The Skills part of the Memories panels: what the skill list costs at the
- * start of every chat and which skills were used (in this chat when Paseo
+ * The Skills part of the Memories panels: the skill list size and which skills were used (in this chat when Paseo
  * says which chat it is, else in this folder). Which skills an agent here
  * has, by where they apply, is in the panel's scope sections (0.6.0).
  */
@@ -31,10 +30,6 @@ function UsedList({ used }: { used: Used }) {
   );
 }
 
-function costLine(count: number, chars: number, plain: boolean): string {
-  return plain ? S.panel.count(count, plainWordsFromChars(chars)) : `${count} skills · ${chars.toLocaleString("en-US")} characters listed at the start`;
-}
-
 /** The skills agents in this workspace can use (shared with the panel's scope sections; one request). */
 export function useWorkspaceSkills(hostId: string, workspaceId: string) {
   const call = useRpc(skillsWorkspace);
@@ -47,8 +42,7 @@ export function useAgentSkills(hostId: string, workspaceId: string, provider: st
 }
 
 /**
- * Skill use in this workspace: what the skill list costs at the start of
- * every chat, and which skills were used here lately. The skills themselves
+ * Skill use in this workspace: the estimated skill list size, and which skills were used here lately. The skills themselves
  * are listed by where they apply, in the panel's scope sections (0.6.0).
  */
 export function WorkspaceSkillUse({ hostId, workspaceId }: { hostId: string; workspaceId: string }) {
@@ -60,7 +54,7 @@ export function WorkspaceSkillUse({ hostId, workspaceId }: { hostId: string; wor
       <QueryState query={query} what="the skills here" />
       {data ? (
         <>
-          {data.agents.map((agent) => (agent.cost ? <Meta key={agent.agent}>{`${agent.agent === "claude" ? "Claude" : "Codex"}: ${costLine(agent.cost.skills, agent.cost.chars, plain)}`}</Meta> : null))}
+          {data.agents.map((agent) => (agent.cost ? <Meta key={agent.agent}>{`${agent.agent === "claude" ? "Claude" : "Codex"}: ${listingLine(agent.cost, undefined, plain)}`}</Meta> : null))}
           <PanelLabel>{S.panel.usedHere}</PanelLabel>
           <UsedList used={data.used} />
           {data.notes.map((line) => (
@@ -82,7 +76,7 @@ export function AgentSkillUse({ hostId, workspaceId, provider, agentId }: { host
       <QueryState query={query} what="this agent's skills" />
       {data ? (
         <>
-          {data.cost ? <Meta>{costLine(data.cost.skills, data.cost.chars, plain)}</Meta> : null}
+          {data.recorded || data.cost ? <Meta>{listingLine(data.cost, data.recorded, plain)}</Meta> : null}
           <PanelLabel>{data.chat.match === "folder-time" ? S.panel.usedChatGuess : S.panel.usedChat}</PanelLabel>
           {data.chat.match === "unknown" ? <Meta>{data.chat.note || S.panel.unknown}</Meta> : <UsedList used={data.chat.skills} />}
           {data.chat.match === "folder-time" && data.chat.note ? <Meta>{data.chat.note}</Meta> : null}

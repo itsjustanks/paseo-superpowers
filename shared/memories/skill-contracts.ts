@@ -71,7 +71,7 @@ export const SkillSchema = z.object({
   problems: z.array(SkillProblemSchema).default([]),
   /** False when its SKILL.md says `user-invocable: false`: Claude then keeps it out of the "/" menu. */
   userInvocable: z.boolean().optional(),
-  /** Characters this skill adds to each agent's skill list, at the start of every chat. */
+  /** Potential listing size before deduplication and per-account budget limits. */
   listing: z.object({ claude: z.number(), codex: z.number() }),
   /** Per agent: on | off | name-only | user-invocable-only | model-off | mixed (some accounts off). */
   state: z.record(z.string(), z.string()).default({}),
@@ -95,7 +95,9 @@ export const ListingCostSchema = z.object({
   skills: z.number(),
   chars: z.number(),
   tokens: z.number(),
-  /** What the agent keeps whole; 0 when the model (so the window) isn't known. */
+  /** Before Claude drops descriptions. chars and tokens estimate the remaining listing. */
+  fullChars: z.number().optional(),
+  /** What the agent keeps whole, or 0 when the budget is unknown. */
   budgetChars: z.number(),
   /** Only when the budget is known and the list is over it: a guess never raises a warning. */
   overBudget: z.boolean(),
@@ -201,6 +203,14 @@ export const PanelSkillSchema = z.object({
   shadows: z.array(ShadowSchema).default([]),
 });
 
+/** Counts from a full Claude skill_listing attachment in this exact chat. */
+export const RecordedListingSchema = z.object({
+  skills: z.number().int().nonnegative(),
+  chars: z.number().int().nonnegative(),
+  at: z.number().int().nonnegative(),
+});
+export type RecordedListing = z.infer<typeof RecordedListingSchema>;
+
 export const skillsAgent = defineRpc({
   name: "paseo-memories.skills-agent",
   input: z.object({ workspaceId: z.string(), providerId: z.string(), agentId: z.string().optional() }),
@@ -209,6 +219,7 @@ export const skillsAgent = defineRpc({
     directory: z.string(),
     skills: z.array(PanelSkillSchema),
     cost: ListingCostSchema.optional(),
+    recorded: RecordedListingSchema.optional(),
     chat: ChatUsageSchema,
     notes: z.array(z.string()).default([]),
   }),

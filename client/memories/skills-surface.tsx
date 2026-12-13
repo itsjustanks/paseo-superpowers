@@ -9,7 +9,7 @@ import { clockTime } from "../../shared/memories/schedule";
 import { groupFindings, groupTitle, quickSummary, type FindingGroup } from "../../shared/memories/finding-groups";
 import { libraryProblems, SKILL_LIBRARY_SCOPES, type SkillLibraryScope } from "../../shared/memories/skills-library";
 import { skillsFix, skillsFixAll } from "../../shared/memories/skill-contracts";
-import { SKILL_ADD_PAGE, SKILL_TABS, SKILLS_PLAIN as S, plainSkillFinding, plainSkillMessage, skillSubject, plainWordsFromChars, skillLitTab, type SkillTabId } from "../../shared/memories/skills-plain";
+import { SKILL_ADD_PAGE, SKILL_TABS, SKILLS_PLAIN as S, plainSkillFinding, plainSkillMessage, skillSubject, listingEstimate, skillLitTab, type SkillTabId } from "../../shared/memories/skills-plain";
 import { QueryState } from "./data";
 import { GroupedFindings } from "./finding-groups";
 import { ModeProvider, usePlain } from "./mode";
@@ -291,18 +291,20 @@ function OverviewHero({ inv, onGo, onAct }: { inv: Inventory; onGo: (place: Skil
   const claude = costFor(inv, "claude");
   const codex = costFor(inv, "codex");
   const others = inv.skills.filter((skill) => !skill.readBy.includes("claude") && !skill.readBy.includes("codex")).length;
-  const used = inv.skills.filter((skill) => (skill.usage?.total ?? 0) > 0);
-  const uses = used.reduce((sum, skill) => sum + (skill.usage?.total ?? 0), 0);
+  // The scanner assigns a name's usage tally to every location that exposes it.
+  const used = new Map<string, number>();
+  for (const skill of inv.skills) {
+    if (skill.usage?.total) used.set(skill.name.toLowerCase(), skill.usage.total);
+  }
+  const uses = [...used.values()].reduce((sum, count) => sum + count, 0);
   const usage = inv.usage;
-  const words = (chars: number) => (plain ? plainWordsFromChars(chars) : `${chars.toLocaleString("en-US")} characters`);
-  const costHint = (cost: typeof claude) => (cost ? (cost.overBudget ? S.overLimit : R.listCost(words(cost.chars))) : null);
-  const usedValue = usage.state === "off" ? R.countingOff : usage.state === "ready" ? R.usedValue(used.length, uses) : R.counting;
+  const usedValue = usage.state === "off" ? R.countingOff : usage.state === "ready" ? R.usedValue(used.size, uses) : R.counting;
   const event = usage.asOf ? S.lastCounted(clockTime(usage.asOf)) : S.checked(clockTime(inv.checkedAt));
   return (
     <HeroCard tone={tone} icon={warn.length ? "ListChecks" : "CircleCheck"} title={title} lead={lead}>
       <View style={{ gap: t.space.xs }}>
-        {claude ? <StatusLine label={R.claude} value={R.skills(claude.skills)} status={claude.overBudget ? "attention" : "neutral"} hint={costHint(claude)} /> : null}
-        {codex ? <StatusLine label={R.codex} value={R.skills(codex.skills)} status="neutral" hint={costHint(codex)} /> : null}
+        {claude ? <StatusLine label={R.claude} value={R.skills(claude.skills)} status={claude.overBudget ? "attention" : "neutral"} hint={listingEstimate(claude, plain)} /> : null}
+        {codex ? <StatusLine label={R.codex} value={R.skills(codex.skills)} status="neutral" hint={listingEstimate(codex, plain)} /> : null}
         {!claude && !codex && others ? <StatusLine label={R.others} value={R.skills(others)} status="neutral" /> : null}
         <StatusLine label={R.used} value={usedValue} status="neutral" hint={usage.state === "ready" ? R.usedHint(inv.windowDays) : null} action={{ label: SKILL_TABS.find((tab) => tab.id === "usage")!.label, onPress: () => onGo({ tab: "usage" }) }} />
       </View>

@@ -5,6 +5,7 @@
  * the jargon test (tests/plain.test.ts) reads every string here. Pure.
  */
 
+import type { ListingCost, RecordedListing } from "./skill-contracts";
 import { redactText } from "./redact";
 import { plainAgent } from "./plain";
 
@@ -106,6 +107,7 @@ export function skillCommands(skill: { name: string; readBy: readonly string[]; 
 
 /** About N words, from characters (≈4 characters a token, ≈0.75 words a token). */
 export function plainWordsFromChars(chars: number): string {
+  if (chars === 0) return "0 words";
   const words = Math.round((chars / 4) * 0.75);
   if (words < 1000) return `about ${Math.max(10, Math.round(words / 10) * 10).toLocaleString("en-US")} words`;
   return `about ${(Math.round(words / 100) * 100).toLocaleString("en-US")} words`;
@@ -152,10 +154,10 @@ export function plainSkillFinding(finding: { kind: string; message: string }): {
       return { title: "Two different skills with one name", detail: plainSkillMessage(finding.message) };
     case "unused": {
       const count = /^(\d[\d,]*)/.exec(finding.message)?.[1] ?? "Some";
-      return { title: `${count} skills not used lately`, detail: "They weren't used on this computer in that time, but every chat still starts by reading their descriptions. Turning some off makes room for the ones you use." };
+      return { title: `${count} skills not used lately`, detail: "No recent uses were recorded on this computer. Enabled skills may still take up room in the list." };
     }
     case "over-budget":
-      return { title: "Claude's list of skills is too long", detail: "Claude cuts some descriptions short to fit, so it may miss when to use them. Turning off skills you don't use helps." };
+      return { title: "Some descriptions may be omitted", detail: "The full list may exceed Claude's limit. Claude keeps skill names and can leave out less-used descriptions." };
     case "paseo-orphan":
       return { title: "An old skill from Paseo", detail: `${name} came with an earlier Paseo. Nothing updates or removes it now; it can go to the backups.` };
     case "lock-missing": {
@@ -186,6 +188,22 @@ export function plainSkillMessage(message: string): string {
 /** The "+" on the sidebar's Skills row. */
 export const ADD_SKILL_LABEL = "Add a skill";
 
+/** Shared by the account overview, workspace and agent panels. */
+export function listingEstimate(cost: ListingCost, plain: boolean): string {
+  const size = plain ? plainWordsFromChars(cost.chars) : `${cost.chars.toLocaleString("en-US")} characters (≈${cost.tokens.toLocaleString("en-US")} tokens)`;
+  const detail = cost.overBudget ? " · Some descriptions may be omitted"
+    : cost.agent === "claude" && !cost.budgetKnown ? " · Full list, limit unknown" : "";
+  return `Estimated from installed skills · ${size}${detail}`;
+}
+
+export function listingLine(cost: ListingCost | undefined, recorded: RecordedListing | undefined, plain: boolean): string {
+  if (recorded) {
+    const size = `${recorded.chars.toLocaleString("en-US")} characters`;
+    return `Last recorded Claude list · ${SKILLS_PLAIN.rows.skills(recorded.skills)} · ${size} · ${new Date(recorded.at).toLocaleString()}`;
+  }
+  return cost ? `${SKILLS_PLAIN.rows.skills(cost.skills)} · ${listingEstimate(cost, plain)}` : "";
+}
+
 export const SKILLS_PLAIN = {
   name: "Skills",
   status: {
@@ -205,7 +223,7 @@ export const SKILLS_PLAIN = {
     tabs: [
       { tab: "Overview", canDo: ["See how many skills each agent can use, and how much room they take", "Go straight to the next thing worth a look", "Add a skill"] },
       { tab: "Your skills", canDo: ["See which agents can use each skill", "Turn a skill off for Claude or Codex without deleting it", "Remove a skill you added (a copy is kept)", "Read a skill's instructions and files", "Add a skill: from our list, from GitHub, or your own"] },
-      { tab: "Usage", canDo: ["See the busiest skills and when each was last used", "Spot skills nobody uses that still take up room in every chat", "Pick 7, 30 or 90 days"] },
+      { tab: "Usage", canDo: ["See the busiest skills and when each was last used", "Spot skills with no recent use", "Pick 7, 30 or 90 days"] },
       { tab: "Help", canDo: ["Learn how agents decide to use a skill", "See why a short list works better", "Learn what can't be changed here, and why"] },
     ],
     detailsTitle: "Technical details",
@@ -216,7 +234,7 @@ export const SKILLS_PLAIN = {
     otherSummary: "From Paseo, plugins, claude.ai or the agents themselves; they can't be changed here",
     checkedTitle: "What was checked",
     checkedSummary: "Where Skills looked on this computer",
-    neverSummary: "Still in every chat's list: turn off the ones you don't need",
+    neverSummary: "Review skills with no recorded use",
     back: "Back to your skills",
   },
   hero: {
@@ -234,7 +252,6 @@ export const SKILLS_PLAIN = {
     others: "Other agents can use",
     used: "Used lately",
     skills: (count: number) => `${count} ${count === 1 ? "skill" : "skills"}`,
-    listCost: (words: string) => `${words} at the start of every chat`,
     usedValue: (skills: number, uses: number) => `${skills} ${skills === 1 ? "skill" : "skills"} · ${uses} ${uses === 1 ? "use" : "uses"}`,
     usedHint: (days: number) => `in the last ${days} days`,
     countingOff: "Off in the settings",
@@ -242,7 +259,6 @@ export const SKILLS_PLAIN = {
   },
   lastCounted: (time: string) => `Use counted at ${time}.`,
   checked: (time: string) => `Checked at ${time}.`,
-  overLimit: "Too long: some descriptions get cut",
   allWorth: (count: number) => (count === 1 ? "See the one thing worth a look" : `See all ${count} things worth a look`),
   hideWorth: "Hide the list",
   show: "Show me",
@@ -253,7 +269,7 @@ export const SKILLS_PLAIN = {
   about: {
     whatIsTitle: "What are skills?",
     whatIs: [
-      "A skill is a short set of instructions that teaches an agent one kind of job, such as testing a web page or writing release notes. Agents see every skill's name and description at the start of a chat, and read the full instructions only when the job comes up.",
+      "A skill is a short set of instructions that teaches an agent one kind of job, such as testing a web page or writing release notes. Agents can see skill names and descriptions. They read full instructions when they use a skill.",
       "Skills shows every skill your agents can use on this computer, which ones they actually use, and lets you add, turn off or remove them safely.",
     ],
     howTitle: "How it works",
@@ -263,7 +279,7 @@ export const SKILLS_PLAIN = {
       { icon: "Bot", title: "A job comes up", text: "The agent reads the matching skill's instructions and follows them." },
       { icon: "ChartColumn", title: "You see what's used", text: "Usage shows which skills ran; the rest can be turned off." },
     ],
-    flowNote: "The list is read at the start of every chat, so a short list of skills you use works best.",
+    flowNote: "The estimate counts synced Claude skills once per account. Claude may leave out descriptions to save room. A chat can show its last recorded list, including extra skills from Claude.",
     useTitle: "How to use it",
     steps: [
       "Press Add a skill, pick one, and read what it will add before you confirm.",
@@ -303,7 +319,7 @@ export const SKILLS_PLAIN = {
   detail: {
     from: "Where it came from",
     who: "Who can use it",
-    listCost: "In every chat's list",
+    listCost: "Full list estimate",
     files: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
     filesWithCode: (count: number, code: number) => `${count} ${count === 1 ? "file" : "files"}, ${code} with code`,
     showInstructions: "Read its instructions",
@@ -338,7 +354,7 @@ export const SKILLS_PLAIN = {
     typed: (count: number) => `${count} asked for by name`,
     lastUsed: (when: string) => `last ${when}`,
     neverTitle: (count: number) => `${count} ${count === 1 ? "skill" : "skills"} not used in this time`,
-    neverHint: "They're still in every chat's list. Turn off the ones you don't need.",
+    neverHint: "Some may still appear in the skill list.",
     estimated: "Claude records every skill it uses, so its counts are exact. Codex doesn't, so its counts are estimates.",
     off: "Counting skill use is turned off in the settings.",
     waiting: "Reading chat history for the first time; counts appear when it's done.",
@@ -379,7 +395,6 @@ export const SKILLS_PLAIN = {
   panel: {
     title: "Skills",
     useTitle: "Skill use",
-    count: (count: number, words: string) => `${count} ${count === 1 ? "skill" : "skills"} · ${words} at the start of every chat`,
     usedHere: "Used here lately",
     usedChat: "Used in this chat",
     usedChatGuess: "Used in this folder since this agent started",

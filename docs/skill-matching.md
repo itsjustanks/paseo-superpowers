@@ -87,3 +87,28 @@ Verification uses scoped Vitest tests, TypeScript checks, and the installed 0.20
 Hermes getter check. `scripts/check-request-matching-runtime.mjs` accepts `PASEO_CLI_PACKAGE` pointing to
 the installed CLI package. It does not install or reload the plugin. Live daemon and native/mobile visual
 behavior require a later authorized installation.
+
+## How much space skills take
+
+Superpowers separates installed copies from the skill list a chat sees.
+The Skills overview counts each synced Claude name once within an account.
+All installation paths remain available for inspection. A project or plugin
+can supply a separate command with the same short name. Workspace and chat
+estimates also include the applicable project skills.
+
+Estimates cover names and eligible descriptions. They exclude full instructions
+loaded on demand. When synced versions differ, the estimate uses the longest
+enabled entry. Superpowers applies account visibility settings and description
+limits, then approximates [Claude’s listing rules](https://code.claude.com/docs/en/skills)
+by omitting less-used descriptions until the list fits. Names remain even if
+they exceed the limit. Recent use approximates Claude’s ranking. With an unknown
+limit, the estimate shows the full list. Token estimates assume four characters
+per token.
+
+With usage counting enabled, the existing bounded scan can record the skill
+count, character count and time of a full Claude listing. The chat panel prefers
+that observation for a matching account, workspace and session. It can include
+built-in commands outside the installed inventory. A later incremental listing
+invalidates the observation. Existing scan cursors are preserved, so older chats
+can show estimates until a new full listing arrives. The scanner retains no
+listing text. Neither measure determines billed tokens or cache hits.

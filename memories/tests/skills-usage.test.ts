@@ -187,3 +187,48 @@ test("used in this chat: exact by the agent's chat id, else by folder and time",
   const none = await handleSkillsAgent({ workspaceId: "ws-app", providerId: "claude", agentId: "missing" }, ctx);
   assert.equal(none.chat.match, "unknown");
 });
+
+test("only an exact Claude chat can show a recorded listing, even before its first skill use", async () => {
+  const { skillsAgent } = await import("../../shared/memories/skill-contracts");
+  const { recordedListing, saveUsageNow, reloadUsage, usageSnapshotText } = await import("../../server/memories/skill-usage");
+  const sessionId = "sess-listed";
+  const path = join(project, sessionId + ".jsonl");
+  const timestamp = isoDaysAgo(1);
+  const content = "- synthetic: private listing text";
+  const attachment = { type: "skill_listing", isInitial: true, skillCount: 1, content, names: ["private-skill"] };
+  const event = { type: "attachment", timestamp, sessionId, attachment };
+  const row = JSON.stringify(event);
+  writeLines(path, [
+    row, row, JSON.stringify({ ...event, isSidechain: true, attachment: { ...attachment, content: "helper" } }),
+    JSON.stringify({ ...event, sessionId: "another", attachment: { ...attachment, content: "foreign" } }),
+    JSON.stringify({ ...event, type: "user", attachment: { ...attachment, content: "typed" } }),
+  ]);
+  writeLines(join(project, sessionId, "subagents", "agent-test.jsonl"), [row]);
+  await pass();
+  const snapshot = { provider: "claude", cwd: sb.app, persistence: { sessionId } };
+  const panel = async (facts: Record<string, unknown>) => {
+    agentSnapshots.set("ag-listed", facts);
+    return skillsAgent.output.parse(await handleSkillsAgent({ workspaceId: "ws-app", providerId: "claude", agentId: "ag-listed" }, ctx));
+  };
+  const expected = { at: Date.parse(timestamp), chars: content.length, skills: 1 };
+  assert.deepEqual((await panel(snapshot)).recorded, expected);
+  assert.equal(recordedListing(sb.slot.claude, [sessionId]), undefined);
+  const runtime = { sessionId: "plugin:" + JSON.stringify({ data: { sessionId } }), model: "haiku" };
+  const active = await panel({ ...snapshot, persistence: null, runtimeInfo: runtime, lastUsage: { contextWindowMaxTokens: 100_000 } });
+  assert.deepEqual(active.recorded, expected);
+  assert.equal(active.cost?.budgetChars, 4000);
+  assert.equal((await panel({ ...snapshot, runtimeInfo: { sessionId: "different" } })).recorded, undefined);
+  for (const facts of [{ ...snapshot, provider: "codex" }, { ...snapshot, cwd: sb.home }, { ...snapshot, persistence: null }]) {
+    assert.equal((await panel(facts)).recorded, undefined);
+  }
+  assert.doesNotMatch((await usageSnapshotText())!, /private listing text|private-skill/);
+  await saveUsageNow();
+  await reloadUsage();
+  await pass();
+  assert.deepEqual((await panel(snapshot)).recorded, expected);
+  writeLines(path, [JSON.stringify({ ...event, attachment: { ...attachment, isInitial: false } })], true);
+  await pass();
+  const updated = await panel(snapshot);
+  assert.equal(updated.recorded, undefined);
+  assert.ok(updated.cost?.skills);
+});
