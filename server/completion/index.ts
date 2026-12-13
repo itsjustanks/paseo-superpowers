@@ -28,6 +28,7 @@ type Open = { agentId: string; purpose: string; background?: boolean; untrusted?
 type OpenHost = { addHook?(name: "agent.open.before", fn: (event: { request: Open }) => Promise<Open | undefined>): () => void };
 const guidance = [
   "For substantial work, track open checks and delegated tasks. Verify results before claiming success. Preserve user choices and permissions.",
+  "While CI is pending, continue independent work and recheck the target commit. Fix failures in scope. If CI is unavailable, run local equivalents and report the gap. Never bypass required checks or reviews.",
   "End with changes, checks and outstanding work. For visible UI changes, include current labelled screenshots. Save redacted PNG/JPEG files (≤512 KiB) under $PASEO_THREAD_STORAGE/reviews/ when available. Link as ![Phone](reviews/unique-name.png). Include desktop for responsive work. Explain missing evidence.",
 ].join(" ");
 

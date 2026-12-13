@@ -145,6 +145,8 @@ describe("provider-independent completion", () => {
     const enhanced=await open({request});
     expect(enhanced.tools).toEqual(["previous"]);
     expect(enhanced.appendSystemPrompt).toHaveLength(2);
+    expect(enhanced.appendSystemPrompt[1]).toContain("continue independent work and recheck the target commit");
+    expect(enhanced.appendSystemPrompt[1]).toContain("Never bypass required checks or reviews");
     expect(request.appendSystemPrompt).toEqual(["owner"]);
     for(const next of [enhanced,{...request,background:true},{...request,untrusted:true},{...request,purpose:"history"}]) expect(guideSession(next)).toBeUndefined();
     f.settings.guidance=false;

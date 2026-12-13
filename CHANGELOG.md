@@ -2,6 +2,9 @@
 
 ## 0.41.0
 
+Requires Paseo 0.11.1 or newer. Interactive guidance on supported hosts now also covers
+continuing independent work and following up on CI before reporting completion.
+
 - Work recaps show observed checks, open tasks and current-turn screenshots. The same card updates
   as tracked child agents finish. Reports and interactive guidance have separate host preferences.
 - Agent controls show provider-reported context growth, completed compactions, warning thresholds
