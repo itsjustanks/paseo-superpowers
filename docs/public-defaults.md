@@ -10,6 +10,7 @@ Copyright notices, upstream authors, repository links and published protocol ide
 | Area | Public contents and behavior |
 | --- | --- |
 | Agent instructions | Blank replacement default. Existing profile prompts and deliberate empty prompts win. |
+| Completion reports | Work recaps and short interactive guidance are enabled. Each has a separate host preference. |
 | Reply drafts | Manual acceptance on clean activation; saved automatic/manual/off choices are retained. |
 | Worker presets | Setup code and model-family templates; registration alone does not run setup. |
 | Resource guidance | Shared-computer workflow text and an off-by-default host setting. |
@@ -50,11 +51,10 @@ cannot be read. Disabling it does not erase saved prompts or rewrite already-ope
 Suggested replies use manual acceptance until a host saves a different mode under **Composer predictions**.
 An upgrade preserves saved Automatic, Manual and Off settings.
 
-Manual skill matching is disabled by default. Enable it under **Tools Settings → Skill matching**,
-request a preview, review the matches and explicitly apply references to the focused draft. The public
-matcher supports Matt-style discover, read and invoke workflows without bundling Matt's or a host's
-private skill collection. Ranking is lexical, not semantic or model-assisted. Automatic per-message
-matching is unavailable in the supported Paseo hook contract. See [runtime limits](skill-matching.md).
+Skill matching starts off. Enabling it under **Tools Settings → Skill matching** also enables automatic
+draft suggestions unless the host turns that option off. Review the matches and explicitly add references
+to the focused draft. Lexical matching supports Matt-style discovery and invocation with host-installed
+skills. It leaves the provider's own skill catalogue intact. See [runtime limits](skill-matching.md).
 
 ## What stays private
 

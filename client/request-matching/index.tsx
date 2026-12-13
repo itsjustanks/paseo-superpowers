@@ -1,44 +1,50 @@
-import { z } from "zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PluginClientContext, PluginAgentPanelProps, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { ScrollView, View } from "react-native";
 import { Button, Meta, Note, SPACE } from "../kit";
 import { matchingSettings, previewMatches } from "../../shared/request-matching";
-import { applyMatches, type Access } from "./composer";
+import { applyMatches, focusedDraft, type Access } from "./composer";
+import { registerSuggestionPill, type Capture, type PreviewResult, type SuggestedReview, type SuggestionClient, type SuggestionProps } from "./suggestions";
 
-type Result = z.infer<typeof previewMatches.output>;
 export function SkillMatchingSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
   const settings = useSettings(matchingSettings);
   if (settings.status !== "ready") return <Note theme={theme}>{settings.status === "loading" ? "Loading matching settings…" : settings.error}</Note>;
   const save = (patch: Partial<typeof settings.values>) => { void settings.save({ ...settings.values, ...patch }, settings.revision); };
-  return <SettingsSection title="Skill matching" info="Local metadata ranking, with explicit preview and consent. No model calls.">
+  return <SettingsSection title="Skill matching" info="Find relevant skills using local metadata. Review and select references before adding them to a draft.">
     <SettingsCard>
-      <SettingsSelect label="Matching" value={settings.values.enabled ? "manual" : "off"} options={[{ value: "off", label: "Off" }, { value: "manual", label: "Manual preview" }]} disabled={settings.saving} onValueChange={v => save({ enabled: v === "manual" })} />
+      <SettingsSelect label="Matching" value={settings.values.enabled ? "on" : "off"} options={[{ value: "off", label: "Off" }, { value: "on", label: "On" }]} disabled={settings.saving} onValueChange={v => save({ enabled: v === "on" })} />
+      <SettingsSelect label="Automatic draft suggestions" value={settings.values.enabled && settings.values.automaticSuggestions !== false ? "on" : "off"} options={[{ value: "off", label: "Off" }, { value: "on", label: "On" }]} disabled={settings.saving || !settings.values.enabled} onValueChange={v => save({ automaticSuggestions: v === "on" })} />
       <SettingsSelect label="Maximum matches" value={String(settings.values.maxMatches)} options={Array.from({ length: 8 }, (_, i) => i + 1).map(n => ({ value: String(n), label: String(n) }))} disabled={settings.saving} onValueChange={v => save({ maxMatches: Number(v) })} />
       <SettingsSelect label="Maximum added bytes" value={String(settings.values.maxBytes)} options={[256, 512, 1024, 2048, 4096, 8192].map(n => ({ value: String(n), label: String(n) }))} disabled={settings.saving} onValueChange={v => save({ maxBytes: Number(v) })} />
     </SettingsCard>
-    <Meta theme={theme}>Open “Match skills for this draft” in the chat’s Command Center, or use /match-skills followed by your request. Preview reads bounded skill headers from this provider’s user folders and this checkout’s ancestors. Private Tools imports are eligible; provider-folder skills must also be reported as loaded by this provider.</Meta>
-    <Meta theme={theme}>Paseo 0.20.2 has no prompt-transform hook. Matching is manual, does not shrink the provider’s native catalogue, and adds only selected file references to an unsent draft. Unsupported providers retain their native skill picker. Categories and classifier models are separate.</Meta>
+    <Meta theme={theme}>Use the skills pill to review suggestions after you pause typing. For a manual preview, open “Match skills for this draft” in the Command Center or use /match-skills followed by your request.</Meta>
+    <Meta theme={theme}>Matching checks private Tools imports and loaded Claude or Codex skill headers. It adds only the file references you choose. Your draft stays unsent.</Meta>
     {settings.saveError && <Note theme={theme} tone="warning">{settings.saveError}</Note>}
   </SettingsSection>;
 }
 
-function MatchingPanel({ client, seed: initialSeed, ...props }: PluginAgentPanelProps & { client: PluginClientContext; seed?: string; onSeedUsed(): void }) {
+function MatchingPanel({ access, seed: initialSeed, review, onReviewOpened, ...props }: PluginAgentPanelProps & {
+  access?: Access;
+  seed?: string;
+  review?: SuggestedReview;
+  onReviewOpened(): void;
+  onSeedUsed(): void;
+}) {
   const settings = useSettings(matchingSettings);
   const preview = useRpc(previewMatches);
   const [seed, setSeed] = useState(initialSeed);
-  const [result, setResult] = useState<Result | null>(null);
-  const [capture, setCapture] = useState<{ baseline: string; prompt: string; revision: string } | null>(null);
+  const [result, setResult] = useState<PreviewResult | null>(review?.result ?? null);
+  const [capture, setCapture] = useState<Capture | null>(review?.capture ?? null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const access = (client as unknown as { composers?: Access }).composers?.bind(client);
+  useEffect(onReviewOpened, [onReviewOpened]);
   async function match(refresh: boolean) {
     if (!access || busy || settings.status !== "ready") return;
-    const [mine] = access({ agentId: props.agentId });
-    if (!mine || mine !== access({ focused: true })[0] || mine.context !== "agent") { setMessage("Focus this chat’s composer before previewing."); return; }
+    const mine = focusedDraft(access, props.agentId);
+    if (!mine) { setMessage("Focus this chat’s composer before previewing."); return; }
     const baseline = mine.prompt;
     const prompt = baseline || seed || "";
     if (!prompt.trim()) { setMessage("Write a request in this chat’s composer, then preview."); return; }
@@ -64,8 +70,8 @@ function MatchingPanel({ client, seed: initialSeed, ...props }: PluginAgentPanel
       <Meta theme={props.theme}>{skill.description}</Meta><Meta theme={props.theme}>{skill.scope} · {skill.path} · matched: {skill.terms.join(", ")}</Meta>
     </View>)}
     {result && !result.matches.length && <Note theme={props.theme}>No confident metadata match. Your explicit skill choices remain available.</Note>}
-    <Button theme={props.theme} label="Add selected references to draft" disabled={busy || !selected.size || !capture || !result || settings.status !== "ready" || !settings.values.enabled} onPress={() => {
-      if (!capture || !result || settings.status !== "ready" || settings.revision !== capture.revision) { setMessage("Settings changed. Preview again."); return; }
+    <Button theme={props.theme} label="Add selected references to draft" disabled={busy || !selected.size || !capture || !result || settings.status !== "ready" || settings.saving || !settings.values.enabled} onPress={() => {
+      if (!capture || !result || settings.status !== "ready" || settings.saving || settings.revision !== capture.revision) { setMessage("Settings changed. Preview again."); return; }
       const applied = applyMatches(access, props.agentId, capture.baseline, capture.prompt, result.matches.filter(s => selected.has(s.path)), settings.values);
       setMessage(applied ? "References added. Review the composer and send when ready." : "The draft or focus changed. Preview again before adding references.");
       if (applied) { setSeed(undefined); setResult(null); setCapture(null); setSelected(new Set()); }
@@ -74,13 +80,36 @@ function MatchingPanel({ client, seed: initialSeed, ...props }: PluginAgentPanel
   </ScrollView>;
 }
 export function registerMatchingClient(client: PluginClientContext) {
-  const seeds = new Map<string, { text?: string; serial: number }>();
+  const host = client as unknown as SuggestionClient;
+  const access = host.composers?.bind(client);
+  type PanelSeed = { text?: string; suggestion?: { hostId: string; workspaceId: string; review: SuggestedReview } };
+  const seeds = new Map<string, PanelSeed & { serial: number }>();
   let serial = 0;
+  let disposed = false;
+  function remember(agentId: string, input: PanelSeed = {}) {
+    if (seeds.size >= 16) seeds.clear();
+    seeds.set(agentId, { ...input, serial: ++serial });
+  }
   const panel = client.addWorkspacePanel({ id: "skill-matching", title: "Skill matching", icon: "Sparkles", locations: ["explorer"], context: "agent", Component: props => {
     const seed = seeds.get(props.agentId);
-    return <MatchingPanel key={JSON.stringify([props.host.id, props.agentId, seed?.serial ?? 0])} {...props} client={client} seed={seed?.text} onSeedUsed={() => { if (seed && seeds.get(props.agentId) === seed) seed.text = undefined; }} />;
+    const suggestion = seed?.suggestion;
+    const review = suggestion?.hostId === props.host.id && suggestion.workspaceId === props.workspaceId ? suggestion.review : undefined;
+    return <MatchingPanel key={JSON.stringify([props.host.id, props.agentId, seed?.serial ?? 0])} {...props}
+      access={access} seed={seed?.text} review={review}
+      onReviewOpened={() => { if (seed && review) seed.suggestion = undefined; }}
+      onSeedUsed={() => { if (seed) seed.text = undefined; }} />;
   } });
-  const command = client.addCommandCenterItem({ id: "match-skills", title: "Match skills for this draft", icon: "Sparkles", context: "agent", onSelect({ agent, openPanel }) { if (seeds.size >= 16) seeds.clear(); seeds.set(agent.id, { serial: ++serial }); openPanel("skill-matching", { location: "explorer" }); } });
-  const slash = typeof client.addSlashCommand === "function" ? client.addSlashCommand({ name: "match-skills", description: "Preview relevant skills for this request", argumentHint: "request", context: "agent", onSubmit({ agent, args, openPanel }) { if (seeds.size >= 16) seeds.clear(); seeds.set(agent.id, { text: args.slice(0, 16000), serial: ++serial }); openPanel("skill-matching", { location: "explorer" }); } }) : undefined;
-  return () => { seeds.clear(); panel(); command(); slash?.(); };
+  const command = client.addCommandCenterItem({ id: "match-skills", title: "Match skills for this draft", icon: "Sparkles", context: "agent", onSelect({ agent, openPanel }) { remember(agent.id); openPanel("skill-matching", { location: "explorer" }); } });
+  const slash = typeof client.addSlashCommand === "function" ? client.addSlashCommand({ name: "match-skills", description: "Preview relevant skills for this request", argumentHint: "request", context: "agent", onSubmit({ agent, args, openPanel }) { remember(agent.id, { text: args.slice(0, 16000) }); openPanel("skill-matching", { location: "explorer" }); } }) : undefined;
+  function openSuggestedReview({ host: { id: hostId }, workspaceId, agentId }: SuggestionProps, review: SuggestedReview) {
+    remember(agentId, { suggestion: { hostId, workspaceId, review } });
+    try {
+      client.openPanel("skill-matching", { workspaceId, agentId, location: "explorer" });
+    } catch (error) {
+      seeds.delete(agentId);
+      throw error;
+    }
+  }
+  const suggestions = typeof client.openPanel === "function" ? registerSuggestionPill(host, access, () => !disposed, openSuggestedReview) : undefined;
+  return () => { disposed = true; seeds.clear(); suggestions?.(); panel(); command(); slash?.(); };
 }

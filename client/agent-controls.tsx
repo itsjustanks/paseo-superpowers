@@ -5,6 +5,7 @@ import { useRpc, useSettings, type PluginSurfaceProps, type PluginAgentPanelProp
 import { SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { agentControlsSettings, agentControlsDiagnostics, agentClassifierModels, suggestSkillCategory } from "../shared/agent-controls";
 import { Meta, Note, SPACE } from "./kit";
+import { ContextDiagnostics } from "./context-diagnostics";
 
 type Props = Pick<PluginSurfaceProps, "theme" | "host" | "navigation"> & { agentId?: string; workspaceId?: string };
 export function AgentControlsPanel(props: PluginAgentPanelProps) {
@@ -31,7 +32,7 @@ function AgentControlsBody({ theme, host, navigation, agentId, workspaceId }: Pr
   const [busy, setBusy] = useState(false);
   const [classifierId, setClassifierId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const diagnostics = useQuery({ queryKey: ["agent-controls", host.id, "diagnostics", agentId, settings.status === "ready" ? settings.revision : settings.status], queryFn: () => diagnosticsRpc({ agentId }), retry: false });
+  const diagnostics = useQuery({ queryKey: ["agent-controls", host.id, "diagnostics", settings.status === "ready" ? settings.revision : settings.status], queryFn: () => diagnosticsRpc({}), retry: false });
   const provider = settings.status === "ready" ? settings.values.classifierProvider : "";
   useEffect(() => { setProviderDraft(provider); }, [provider]);
   const models = useQuery({ queryKey: ["agent-controls", host.id, "models", provider], queryFn: () => modelsRpc({ provider }), enabled: Boolean(provider), retry: false });
@@ -52,11 +53,11 @@ function AgentControlsBody({ theme, host, navigation, agentId, workspaceId }: Pr
     <SettingsSection title="Agent diagnostics" info="Read native context usage and running agents without starting a turn.">
       <SettingsCard>
         <SettingsSelect label="Context warning" value={String(settings.values.contextWarningPercent)} options={Array.from({ length: 50 }, (_, index) => 50 + index).map(value => ({ value: String(value), label: `${value}%` }))} disabled={disabled} onValueChange={value => { void save({ contextWarningPercent: Number(value) }); }} />
-        <SettingsAction label="Refresh diagnostics" actionLabel="Refresh" disabled={diagnostics.isFetching} onPress={() => { void diagnostics.refetch(); }} />
+        <SettingsAction label="Refresh host diagnostics" actionLabel="Refresh" disabled={diagnostics.isFetching} onPress={() => { void diagnostics.refetch(); }} />
       </SettingsCard>
+      {agentId ? <ContextDiagnostics key={agentId} theme={theme} hostId={host.id} agentId={agentId} revision={settings.revision} /> : null}
       {diagnostics.data ? <>
         <Meta theme={theme}>Running agents: {diagnostics.data.running ?? "unavailable"}{diagnostics.data.runningCountComplete ? "" : " (partial list)"}. Native Git throttle: {diagnostics.data.gitThrottle ? `${diagnostics.data.gitThrottle.maxProcessConcurrency} concurrent, ${diagnostics.data.gitThrottle.maxProcessesPerSecond}/second` : "not reported"}.</Meta>
-        {diagnostics.data.context ? <Note theme={theme} tone={diagnostics.data.context.warning ? "warning" : undefined}>Context: {diagnostics.data.context.percent === null ? "unavailable" : `${diagnostics.data.context.percent.toFixed(1)}%`} · {diagnostics.data.context.status}. {diagnostics.data.context.warning ? "Consider reviewing this chat’s context before continuing." : ""}</Note> : null}
         {diagnostics.data.limits.map(limit => <Meta key={limit} theme={theme}>{limit}</Meta>)}
         {diagnostics.data.errors.map(error => <Note key={error} theme={theme} tone="warning">{error}</Note>)}
       </> : null}

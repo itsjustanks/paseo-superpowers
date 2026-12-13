@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.41.0
+
+Requires Paseo 0.11.1 or newer. Interactive guidance on supported hosts now also covers
+continuing independent work and following up on CI before reporting completion.
+
+- Work recaps show observed checks, open tasks and current-turn screenshots. The same card updates
+  as tracked child agents finish. Reports and interactive guidance have separate host preferences.
+- Agent controls show provider-reported context growth, completed compactions, warning thresholds
+  and indicators of repeated instructions and skill locations.
+- Hosts with skill matching enabled can suggest skills as you draft. Review which references to add
+  before sending. Automatic suggestions require a client with Paseo's public composer APIs.
+
 ## 0.40.0
 
 Requires Paseo 0.11.1 or newer. Saving a design review requires a host with Node SQLite.

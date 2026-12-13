@@ -11,6 +11,9 @@ import {
   type AgentControlsSettings,
 } from "../shared/agent-controls";
 import { workspaceDirectory } from "./memories/daemon";
+import { contextDiagnostics } from "../shared/context-diagnostics";
+import type { SkillFootprint } from "./context-footprint";
+import { createContextDiagnostics } from "./context-diagnostics";
 
 const answer = CategorySchema.extend({ confidence: z.number().min(0).max(1) });
 export function parseCategoryAnswer(text: string) {
@@ -46,8 +49,8 @@ export async function readAgentDiagnostics(paseo: PaseoApi, settings: AgentContr
   return result;
 }
 
-/** No timers, paid startup work or daemon config writes. Return cleanup to the parent entrypoint. */
-export function registerAgentControls(server: PluginServerContext, options: { statePath?: string } = {}) {
+/** Register controls and passive diagnostics. Return cleanup to the parent entrypoint. */
+export function registerAgentControls(server: PluginServerContext, options: { statePath?: string; footprint?: SkillFootprint } = {}) {
   const statePath = options.statePath ?? join(paseoHome(), "plugin-data", "agent-controls", "classifier.json");
   async function writeActive(agentId: string | null) {
     await mkdir(dirname(statePath), { recursive: true });
@@ -75,6 +78,8 @@ export function registerAgentControls(server: PluginServerContext, options: { st
     return parsed.success ? parsed.data : null;
   }
   server.handle(agentControlsDiagnostics, async ({ agentId }, { paseo }) => readAgentDiagnostics(paseo, await readSettings(), agentId));
+  const context = createContextDiagnostics(async () => (await readSettings())?.contextWarningPercent ?? null, options.footprint);
+  server.handle(contextDiagnostics, ({ agentId }, { paseo }) => context.read(paseo, agentId));
   server.handle(agentClassifierModels, async ({ provider }, { paseo }) => {
     try {
       const result = await paseo.providers.listModels(provider);
@@ -118,5 +123,5 @@ export function registerAgentControls(server: PluginServerContext, options: { st
       return { category: null, source: "review", agentId, message: "Classifier output could not be accepted. Its chat is retained for review." };
     } finally { modelBusy = false; }
   });
-  return () => { disposed = true; };
+  return () => { disposed = true; context.close(); };
 }

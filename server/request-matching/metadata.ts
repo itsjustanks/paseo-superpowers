@@ -7,7 +7,7 @@ import type { SkillMetadata } from "../../shared/request-matching";
 export const INDEX_LIMIT = 4000;
 const HEADER_BYTES = 8192;
 export type SkillRoot = { path: string; scope: "user" | "project"; private?: boolean };
-/** Explicit preview/refresh only. No recursive walk and no body parsing. */
+/** Runs on preview requests only. No recursive walk or body parsing. */
 export async function readMetadata(roots: SkillRoot[]) {
   const skills: SkillMetadata[] = [];
   let examined = 0, truncated = false;

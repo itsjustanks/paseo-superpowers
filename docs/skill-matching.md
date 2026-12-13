@@ -1,7 +1,29 @@
 # Skill matching runtime limits
 
-Verified against installed CLI/plugin 0.20.2 and package-lock’s plugin/client 0.11.1 on 10 December 2026. No
-dependencies or versions changed.
+## Draft suggestions
+
+Tools Settings → Skill matching controls matching on each host. Matching is off by default. When matching
+is enabled, **Automatic draft suggestions** is on by default, including for existing enabled settings.
+Turn off that preference to use only the manual Command Center action or `/match-skills`.
+
+In a focused existing chat, the client waits 750 ms after a draft edit. It skips slash commands,
+acknowledgements, drafts with fewer than two useful terms, drafts over 16,000 characters, and drafts
+that already contain the selected-reference block. The client sends the normalized lexical terms to the
+existing preview RPC on that host. It reuses the latest equivalent lookup for up to 30 seconds and
+allows one automatic lookup at a time per mounted pill. Failed and empty previews stay quiet. Draft
+text and suggestion results stay transient, and the plugin performs no draft logging or model calls.
+
+When matching finds candidates, a compact skills pill opens the same Explorer preview as the manual
+action. Automatic suggestions start with every skill unselected. Pick the exact skills to add and use
+**Add selected references to draft**. A fresh check of the focused composer, original text and settings
+revision guards that action. The draft stays unsent. Automatic suggestions require the public
+`useComposers`, `composers` and composer pill APIs available in Paseo 0.20.2. The existing client and
+server entry points register the feature. Earlier clients fall back to the manual surfaces they support.
+
+## Matching and metadata
+
+The runtime contract below was verified against the installed CLI/plugin 0.20.2 and the lockfile’s
+plugin/client 0.11.1.
 
 The installed daemon consumes `pluginHookRegistry` from `@getpaseo/plugin/dist/server/lifecycle.js`. Its
 registered names are:
@@ -17,14 +39,14 @@ the pending prompt. Creation and session-open requests have no current user prom
 the older `on` events (`agent.turn_started`, `agent.turn_ended`, permission requested/resolved,
 created/closed/archived and workspace created/archived) and `before` requests (`agent.create`,
 `agent.session_open`, `workspace.create`). Installed 0.20.2 explicitly maps these legacy names. Neither
-contract provides BB’s `message.dispatch` capability. No automatic matching hook is registered.
+contract provides BB’s `message.dispatch` capability. Draft suggestions run in the client composer.
 
 BB’s Agent Tools `classifier.ts` assigns section/subsection categories; `skill-suggest/suggest.ts` and
 `dispatch.ts` implement distinct model-assisted request ranking and queued-message insertion. Paseo reuses
 the existing header parser and provider launch/environment helpers, not that paid classification pipeline or
 its provider/model settings.
 
-Manual preview is off by default and uses weighted exact lexical terms in names and descriptions.
+Both previews use weighted exact lexical terms in names and descriptions.
 Acknowledgements and generic terms are gated; matching cannot infer synonyms, negation, or intent reliably.
 A name match or corroborated metadata overlap is needed. Review is required. No paid model requests, agent
 creation, sends, provider configuration changes or permission changes occur.
@@ -33,14 +55,14 @@ Metadata reads are limited to the selected provider’s configured user skill ho
 folder, current-directory ancestors up to the nearest `.git` boundary (32 levels maximum), and installed
 private Tools imports. Unrelated projects, managed/plugin/synced catalogues and uninstalled BB hub entries
 are excluded. Claude/Codex aliases use the existing launch inheritance resolver. Session-specific
-environment changes outside the saved provider configuration cannot be inferred. Unsupported providers
-retain native choices.
+environment changes outside the saved provider configuration cannot be inferred. Private Tools imports are
+eligible across providers. Claude and Codex additionally contribute confirmed provider-folder metadata.
 
 Preview reads at most 4,000 directory entries, directly under these roots. It reads at most the first 8 KiB
 of each SKILL.md and parses only a complete frontmatter header; body text is never searched or ranked.
 Oversized, malformed or missing headers and headers opting out of model invocation or user invocation are
 skipped. The bounded prefix read can include body bytes following a short header; these bytes are discarded.
-No background or turn-time discovery runs. Metadata caches last 60 seconds, at most 16 scoped entries;
+Discovery runs on preview requests. Metadata caches last 60 seconds, at most 16 scoped entries;
 explicit refresh bypasses the cache. Overflow is reported as partial. The provider’s typed loaded-skill list
 is checked on each preview; unknown kinds, errors and ambiguous same-name paths cannot authorize
 provider-folder candidates. Private Tools imports are individually selected installations with no

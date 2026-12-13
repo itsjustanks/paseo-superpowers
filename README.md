@@ -44,7 +44,7 @@ per-field credential release have separate controls. See [platform support and l
 | Area | Start here |
 | --- | --- |
 | Machines and workspaces | [Host health, storage, browser and remote setup](OVERVIEW.md) |
-| Chats and agents | [Chat references][mentions], [nested sidebar][sidebar], [agent controls][agents] |
+| Chats and agents | [Chat references][mentions], [sidebar][sidebar], [agent controls][agents], [reports][reports] |
 | Connectors and skills | [Composer MCP inspection](#inspect-mcp-from-a-chat), [bundled guides](skills/) |
 | Guest access | [Guest sharing guide](docs/guest-viewer.md) |
 | Subscription accounts | [Account selection, usage and switching](docs/subscription-accounts.md) |
@@ -54,12 +54,23 @@ per-field credential release have separate controls. See [platform support and l
 [mentions]: docs/chat-mentions.md
 [sidebar]: docs/nested-sidebar.md
 [agents]: docs/agent-controls.md
+[reports]: docs/follow-through.md
 [headless]: docs/headless-setup.md
 
 ![Guest view of a fictional shared conversation](assets/shared-conversation.png)
 
 Choose **Share chat** or enter `/guest`, set a PIN and create the link. Guests can read the recent
 conversation and message the same agent from their browser. Its replies appear in both places.
+
+### Follow work in a chat
+
+A [completion report](docs/follow-through.md) brings together the agent's summary, observed checks,
+open tasks and current screenshots. When visible child work is still running, the same card updates.
+Choose report and guidance settings under **Tools → Settings → Agent controls**.
+
+Enable **Tools → Settings → Skill matching** to see relevant skills as you draft. Review the suggestions
+and select which references to add. You can also use `/match-skills <request>`. The matcher uses local
+metadata without a model call. [Matching controls and limits](docs/skill-matching.md)
 
 ### Review a UI change
 
@@ -131,15 +142,6 @@ Thanks to the upstream Paseo and plugin authors. Read the [feature sources](docs
 and the [Project Sync reference](https://github.com/itsjustanks/paseo-plugin-sync).
 See [Contributing](CONTRIBUTING.md), [Validation](VALIDATION.md), and [Security](SECURITY.md).
 [MIT license](LICENSE).
-
-Skill matching is available under **Tools Settings → Skill matching**, the chat Command Center’s **Match
-skills for this draft**, and `/match-skills <request>`. Enable manual preview, review matches, then add
-selected file references to the unsent composer. Ranking uses installed skill headers, with no model calls.
-It supports Claude/Codex user and current-checkout metadata plus private Tools imports; provider-folder
-candidates require the live provider to report them as loaded skills. Count and UTF-8 byte limits bound
-added references. Paseo 0.20.2 has no prompt-transform hook: matching is manual and does not reduce
-provider-native skill catalogues. Private Tools session guidance no longer lists every skill. See [runtime
-limits](docs/skill-matching.md).
 
 For shipped defaults, optional presets and host-private skills, see
 [Public defaults and host-owned preferences](docs/public-defaults.md).

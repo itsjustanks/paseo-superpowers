@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { compareImageRpc, comparePairSchema, COMPARE_MAX_IMAGE_BYTES } from "../shared/visual-compare";
-import { DARWIN_READ_IMAGE, loadComparisonImage, registerVisualCompare } from "../server/visual-compare";
+import { DARWIN_READ_IMAGE, loadComparisonImage, loadTurnImage, registerVisualCompare } from "../server/visual-compare";
 
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=", "base64");
@@ -95,4 +95,17 @@ it("registers only the scoped image RPC", () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], compareImageRpc);
   assert.equal(typeof calls[0][1], "function");
+});
+
+it("loads only chat-qualified turn captures and rejects a symlinked directory", async () => {
+  const directory = ".paseo/captures/" + A;
+  const path = directory + "/screen.png";
+  await mkdir(join(root, directory), { recursive: true });
+  await writeFile(join(root, path), PNG);
+  assert.equal((await loadTurnImage(A, root, path)).uri, "data:image/png;base64," + PNG.toString("base64"));
+  await assert.rejects(loadTurnImage(B, root, path));
+  await assert.rejects(loadTurnImage(A, root, path.replace("screen", "../other")));
+  await assert.rejects(loadTurnImage(A, "/", path));
+  await symlink(join(root, directory), join(root, directory + "-other"));
+  await assert.rejects(loadTurnImage(A, root, directory + "-other/screen.png"));
 });

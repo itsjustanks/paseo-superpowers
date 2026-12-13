@@ -3,6 +3,7 @@ import { z } from "zod";
 
 export const MatchingSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  automaticSuggestions: z.boolean().default(true),
   maxMatches: z.number().int().min(1).max(8).default(3),
   maxBytes: z.number().int().min(256).max(8192).default(2048),
 });
@@ -10,14 +11,29 @@ export type MatchingSettings = z.infer<typeof MatchingSettingsSchema>;
 export const matchingSettings = defineSettings({ id: "skill-matching", scope: "host", version: 1, schema: MatchingSettingsSchema });
 export const MetadataSchema = z.object({ name: z.string().max(200), description: z.string().max(1600), path: z.string().max(2048), scope: z.enum(["user", "project"]), source: z.enum(["provider", "tools"]).optional() });
 export type SkillMetadata = z.infer<typeof MetadataSchema>;
+const MAX_PROMPT_LENGTH = 16_000;
 export const previewMatches = defineRpc({
   name: "daemon-link.request-matching.preview",
-  input: z.object({ agentId: z.string().min(1).max(200), prompt: z.string().min(1).max(16000), refresh: z.boolean().default(false) }),
+  input: z.object({
+    agentId: z.string().min(1).max(200),
+    prompt: z.string().min(1).max(MAX_PROMPT_LENGTH),
+    refresh: z.boolean().default(false),
+    automatic: z.object({ revision: z.string() }).optional(),
+  }),
   output: z.object({ matches: z.array(MetadataSchema.extend({ score: z.number(), terms: z.array(z.string()) })), note: z.string(), truncated: z.boolean() }),
 });
 const stop = new Set("a an the and or to of for in on with from this that is it please can you help me use using make do how what i want need skill skills yes ok okay continue proceed thanks thank implement create update fix add code project files task work changes".split(" "));
 export function terms(text: string): string[] {
   return [...new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(t => t.length > 2 && !stop.has(t)))].slice(0, 256);
+}
+const referenceHeader = "\n\nSelected skill references (review their instructions if relevant):\n";
+
+/** Use the matcher's lexical terms so automatic previews need only those terms. */
+export function draftMatchQuery(prompt: string): string | undefined {
+  if (prompt.length > MAX_PROMPT_LENGTH || prompt.trimStart().startsWith("/") || prompt.includes(referenceHeader)) return;
+  const query = terms(prompt);
+  const normalized = query.join(" ");
+  if (query.length >= 2 && normalized.length <= MAX_PROMPT_LENGTH && !/^(sounds good|looks good|sounds great|looks great|thank you very much)$/.test(normalized)) return normalized;
 }
 // The native composer can run without the browser TextEncoder global.
 export function byteLength(text: string): number {
@@ -33,7 +49,7 @@ export function byteLength(text: string): number {
 }
 /** References are data. Descriptions and skill bodies never become prompt instructions. */
 export function references(skills: readonly SkillMetadata[]): string {
-  return skills.length ? "\n\nSelected skill references (review their instructions if relevant):\n" + skills.map(s => JSON.stringify({ skill: s.name, file: s.path })).join("\n") : "";
+  return skills.length ? referenceHeader + skills.map(s => JSON.stringify({ skill: s.name, file: s.path })).join("\n") : "";
 }
 export function rankSkills(prompt: string, skills: readonly SkillMetadata[], settings: MatchingSettings) {
   if (!settings.enabled || !terms(prompt).length) return [];
