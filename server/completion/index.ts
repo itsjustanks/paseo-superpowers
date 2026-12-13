@@ -75,11 +75,11 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
     forget(s);
   }
   async function prefs() {
-    const result = await settings.read();
-    return result.status === "ready" ? result.values : undefined;
+    const result = await settings?.read();
+    return result?.status === "ready" ? result.values : undefined;
   }
   const ci = createCiWatch(async () => !!(await prefs())?.ciFollowThrough);
-  const unsubscribe = settings.subscribe?.(state => {
+  const unsubscribe = settings?.subscribe?.(state => {
     if (state.status === "ready" && !state.values.ciFollowThrough) ci.disable();
   });
   const removeGuide = (server as OpenHost).addHook?.("agent.open.before", async ({ request }) => {

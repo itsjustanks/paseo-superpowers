@@ -208,3 +208,20 @@ describe("turn attribution and conservative evidence", () => {
     f.close();
   });
 });
+
+it("registers safely and leaves automation off when the host returns no settings handle", async () => {
+  const callbacks = new Map<string, (...args: any[]) => unknown>();
+  function register(name: string, fn: (...args: any[]) => unknown) {
+    callbacks.set(name, fn);
+    return () => callbacks.delete(name);
+  }
+  const close = registerCompletion({
+    registerSettings: () => undefined,
+    on: register, addHook: register, handle: () => {},
+  } as unknown as PluginServerContext);
+  expect(await callbacks.get("agent.open.before")!({ request: {agentId:"a", purpose:"interactive"} })).toBeUndefined();
+  const ref=vi.fn();
+  await callbacks.get("agent.turn_ended")!({...turn,outcome},{paseo:{agents:{ref}}});
+  expect(ref).not.toHaveBeenCalled();
+  close();
+});
