@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.0
+
+Requires Paseo 0.11.1 or newer.
+
+- Opt in to GitHub Actions follow-through on hosts with public chat queue support.
+  A paused chat can resume on passing checks or investigate failures on the same commit.
+  [Configuration, limits and usage](docs/follow-through.md#github-actions)
+
 ## 0.41.0
 
 Requires Paseo 0.11.1 or newer. Interactive guidance on supported hosts now also covers

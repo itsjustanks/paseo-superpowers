@@ -14,7 +14,7 @@ export function CompletionSettings() {
   if (setting.status !== "ready") return null;
   const { values, saving, saveError } = setting;
   const save = (patch: Partial<typeof values>) => { void setting.save({ ...values, ...patch }, setting.revision); };
-  return <SettingsSection title="Follow-through" info={saveError || "Host-wide. Reports use the current turn without another model call. Guidance applies on the next interactive session open."}>
+  return <SettingsSection title="Follow-through" info={saveError || "Host-wide. Reports use the current turn without another model call. Guidance starts on the next session open. GitHub Actions uses the host’s gh login and can start billable follow-up turns."}>
     <SettingsCard>
       <SettingsSelect label="Completion reports" value={values.reports} disabled={saving}
         options={[{ value: "work", label: "Work and reviews" }, { value: "visual", label: "Visual work only" }, { value: "off", label: "Off" }]}
@@ -22,6 +22,9 @@ export function CompletionSettings() {
       <SettingsSelect label="Agent guidance" value={values.guidance ? "on" : "off"} disabled={saving}
         options={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]}
         onValueChange={value => save({ guidance: value === "on" })} />
+      <SettingsSelect label="GitHub Actions" value={values.ciFollowThrough ? "on" : "off"} disabled={saving}
+        options={[{ value: "off", label: "Off" }, { value: "on", label: "Resume unfinished work" }]}
+        onValueChange={value => save({ ciFollowThrough: value === "on" })} />
     </SettingsCard>
   </SettingsSection>;
 }

@@ -63,6 +63,8 @@ it("keeps report and guidance preferences independent and gracefully skips missi
   try {
     view.root.findByProps({ label: "Completion reports" }).props.onValueChange("visual");
     expect(fixture.save).toHaveBeenCalledWith({ reports: "visual", guidance: true }, "rev");
+    view.root.findByProps({ label: "GitHub Actions" }).props.onValueChange("on");
+    expect(fixture.save).toHaveBeenCalledWith({ reports: "work", guidance: true, ciFollowThrough: true }, "rev");
     view.root.findByProps({ label: "Agent guidance" }).props.onValueChange("off");
     expect(fixture.save).toHaveBeenCalledWith({ reports: "work", guidance: false }, "rev");
     expect(registerCompletionCard({} as never)).toBeUndefined();

@@ -7,6 +7,7 @@ export const completionSettings = defineSettings({
   schema: z.object({
     reports: z.enum(["work", "visual", "off"]).default("work"),
     guidance: z.boolean().default(true),
+    ciFollowThrough: z.boolean().default(false),
   }),
 });
 
