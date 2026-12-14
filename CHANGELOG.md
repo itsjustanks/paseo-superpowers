@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.3
+
+Requires Paseo 0.11.1 or newer.
+
+- Read archived conversations through Resume chat with an exact Paseo chat
+  ID or a direct link. The original stays archived and the current chat
+  keeps its own provider session.
+
 ## 0.42.2
 
 Requires Paseo 0.11.1 or newer.

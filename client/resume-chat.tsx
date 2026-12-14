@@ -7,6 +7,7 @@ import { resumeScreenId } from "./history-navigation";
 import { Button, Meta } from "./kit";
 
 const localId = /^[a-zA-Z0-9_-]{1,128}$/;
+const exactId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Props = Pick<PluginScreenProps, "host" | "theme" | "params">;
 
 export function registerResumeChat(client: PluginClientContext) {
@@ -17,7 +18,7 @@ export function registerResumeChat(client: PluginClientContext) {
     title: "Resume chat",
     icon: "MessagesSquare",
     context: "global",
-    keywords: ["open", "recover", "history", "paged", "large", "chat ID"],
+    keywords: ["open", "recover", "history", "paged", "large", "chat ID", "archived"],
     onSelect({ openScreen }) {
       openScreen({ screenId: resumeScreenId });
     },
@@ -27,7 +28,8 @@ export function registerResumeChat(client: PluginClientContext) {
 export function ResumeChat({ host, params, theme }: Props) {
   // Screen params can survive the native host picker. Never resolve a chat
   // reference on a different host, even when its local ID happens to exist.
-  const initial = params?.hostId === host.id && localId.test(params.agentId ?? "") ? params.agentId : undefined;
+  const initial =
+    params?.hostId === host.id && localId.test(params.agentId ?? "") ? params.agentId : undefined;
   const workspace = initial ? params.workspaceId : undefined;
   return (
     <Resume
@@ -51,7 +53,7 @@ function Resume({
   const [query, change] = useState("");
   const [message, note] = useState("");
   const api = usePaseo();
-  const [target, setTarget] = useState<{ agentId: string; workspaceId: string }>();
+  const [target, setTarget] = useState<{ agentId: string; workspaceId: string; readOnly: boolean }>();
   useEffect(() => {
     if (!selected) return;
     let current = true;
@@ -74,12 +76,11 @@ function Resume({
         ("background" in agent && agent.background) ||
         ("hidden" in agent && agent.hidden) ||
         ("internal" in agent && agent.internal) ||
-        agent.archivedAt ||
         !agent.workspaceId ||
         (selected === initial && workspace && workspace !== agent.workspaceId)
       )
         return unavailable();
-      setTarget({ agentId: agent.id, workspaceId: agent.workspaceId });
+      setTarget({ agentId: agent.id, workspaceId: agent.workspaceId, readOnly: !!agent.archivedAt });
     })().catch(unavailable);
     return () => {
       current = false;
@@ -114,7 +115,12 @@ function Picker({
   const run = useRef(search);
   run.current = search;
   const [attempt, retry] = useState(0);
-  const [result, store] = useState<{ query: string; items: Result[]; incomplete?: boolean; error?: boolean }>();
+  const [result, store] = useState<{
+    query: string;
+    items: Result[];
+    incomplete?: boolean;
+    error?: boolean;
+  }>();
   useEffect(() => {
     let current = true;
     const timer = setTimeout(
@@ -136,12 +142,26 @@ function Picker({
     };
   }, [query, attempt]);
   const page = result?.query === query ? result : undefined;
+  // Keep the shared mention index active-only. Read an archive only after
+  // the owner explicitly opens an exact ID on the selected host.
+  const id = query.trim().toLowerCase();
+  const byId = exactId.test(id) && page && !page.items.some((row) => row.id === id);
   return (
     <View
-      style={{ flex: 1, minHeight: 0, alignSelf: "center", width: "100%", maxWidth: 760, padding: 16, gap: 12 }}
+      style={{
+        flex: 1,
+        minHeight: 0,
+        alignSelf: "center",
+        width: "100%",
+        maxWidth: 760,
+        padding: 16,
+        gap: 12,
+      }}
     >
       <Text style={{ color: c.foreground, fontSize: 18, fontWeight: "600" }}>Continue a conversation</Text>
-      <Meta theme={theme}>Open the original chat on {host.label} in small pages. Your history stays intact.</Meta>
+      <Meta theme={theme}>
+        Search chats on {host.label}. Paste a full Paseo chat ID to read an archived chat.
+      </Meta>
       {message ? <Meta theme={theme}>{message}</Meta> : null}
       <TextInput
         value={query}
@@ -161,6 +181,7 @@ function Picker({
           minHeight: 44,
         }}
       />
+      {byId && <Button theme={theme} label="Open by ID" onPress={() => select(id)} />}
       {!page ? (
         <Meta theme={theme}>Finding chats…</Meta>
       ) : page.error ? (
@@ -174,7 +195,7 @@ function Picker({
         />
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
-          {!page.items.length && <Meta theme={theme}>No matching chats on this host.</Meta>}
+          {!byId && !page.items.length && <Meta theme={theme}>No matching chats on this host.</Meta>}
           {page.items.map((row) => (
             <Pressable
               key={row.id}
@@ -200,7 +221,9 @@ function Picker({
           ))}
           {page.incomplete && (
             <View style={{ paddingVertical: 12 }}>
-              <Meta theme={theme}>Showing recent matches. Paste a full Paseo chat ID to find an older chat.</Meta>
+              <Meta theme={theme}>
+                Showing recent matches. Paste a full Paseo chat ID to find an older chat.
+              </Meta>
             </View>
           )}
         </ScrollView>

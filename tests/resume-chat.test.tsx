@@ -129,8 +129,54 @@ it("does not fetch the transcript from another host, even after a stalled metada
   expect(f.refetch).not.toHaveBeenCalled();
   expect(JSON.stringify(tree!.toJSON())).toContain("Second");
 });
+it("reads the original archived transcript without subscribing, composing or reopening the agent", async () => {
+  const archived = { ...agent, archivedAt: "2026-01-03" };
+  const subscribe = vi.fn();
+  f.api.agents.ref.mockReturnValue({
+    refresh: f.refresh,
+    timeline: { refetch: f.refetch, subscribe },
+    send: f.send,
+  });
+  f.refresh.mockResolvedValue({ agent: archived });
+  // Even if a later snapshot no longer carries the flag, this visit stays read only.
+  await mount(direct);
+  expect(f.refetch).toHaveBeenCalledWith(expect.objectContaining({ wholeTurns: false, limit: 40 }));
+  expect(JSON.stringify(tree!.toJSON())).toContain("Original reply");
+  expect(JSON.stringify(tree!.toJSON())).toContain("Archived chat");
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(tree!.root.findAllByProps({ accessibilityLabel: "Message this chat" })).toHaveLength(0);
+  expect(tree!.root.findAllByProps({ label: "Send" })).toHaveLength(0);
+  expect(f.send).not.toHaveBeenCalled();
+});
+it("lets the owner explicitly open an archived chat by exact ID without including it in search", async () => {
+  const id = "00000000-1111-4222-8333-444444444444";
+  const archived = { ...agent, id, archivedAt: "2026-01-03" };
+  f.search.mockResolvedValue({ items: [] });
+  f.refresh.mockResolvedValue({ agent: archived });
+  f.refetch.mockResolvedValue({ agent: archived, agentId: id, entries: [] });
+  await mount();
+  const type = async (q: string) => {
+    act(() =>
+      tree!.root
+        .findByProps({ accessibilityLabel: "Search by title or Paseo chat ID" })
+        .props.onChangeText(q),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(260);
+    });
+  };
+  await type(id.slice(0, -1));
+  expect(tree!.root.findAllByProps({ label: "Open by ID" })).toHaveLength(0);
+  await type(" " + id + " ");
+  expect(f.refetch).not.toHaveBeenCalled();
+  await act(async () => tree!.root.findByProps({ label: "Open by ID" }).props.onPress());
+  expect(f.api.agents.ref.mock.calls.every(([key]) => key === id)).toBe(true);
+  expect(JSON.stringify(tree!.toJSON())).toContain("Archived chat");
+  expect(f.send).not.toHaveBeenCalled();
+});
 it.each([
-  { archivedAt: "2026" },
+  { archivedAt: "2026", hidden: true },
+  { archivedAt: "2026", workspaceId: "different" },
   { background: true },
   { hidden: true },
   { internal: true },
@@ -145,14 +191,18 @@ it.each([
 it("searches titles or exact IDs; sends only when explicitly requested to the selected chat", async () => {
   await mount();
   await act(async () => {
-    tree!.root.findByProps({ accessibilityLabel: "Search by title or Paseo chat ID" }).props.onChangeText("same");
+    tree!.root
+      .findByProps({ accessibilityLabel: "Search by title or Paseo chat ID" })
+      .props.onChangeText("same");
   });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(260);
   });
   expect(f.search).toHaveBeenCalledWith({ query: "same" });
   expect(f.refetch).not.toHaveBeenCalled();
-  await act(async () => tree!.root.findByProps({ accessibilityLabel: "Work in progress · same" }).props.onPress());
+  await act(async () =>
+    tree!.root.findByProps({ accessibilityLabel: "Work in progress · same" }).props.onPress(),
+  );
   expect(f.send).not.toHaveBeenCalled();
   act(() =>
     tree!.root.findByProps({ accessibilityLabel: "Message this chat" }).props.onChangeText("pick up here"),
@@ -160,5 +210,8 @@ it("searches titles or exact IDs; sends only when explicitly requested to the se
   await act(async () => tree!.root.findByProps({ label: "Send" }).props.onPress());
   expect(f.api.agents.ref.mock.calls.every(([id]) => id === "same")).toBe(true);
   expect(f.send).toHaveBeenCalledOnce();
-  expect(f.send).toHaveBeenCalledWith("pick up here", expect.objectContaining({ activeTurnBehavior: "queue" }));
+  expect(f.send).toHaveBeenCalledWith(
+    "pick up here",
+    expect.objectContaining({ activeTurnBehavior: "queue" }),
+  );
 });

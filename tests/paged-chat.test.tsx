@@ -153,6 +153,28 @@ it.each([{ archivedAt: "yesterday" }, { workspaceId: "other" }, { id: "b" }, { p
     expect(input().value).toBe("draft");
   },
 );
+it("keeps an unsent draft available to copy if the chat is archived while reading", async () => {
+  await render();
+  draft("unfinished note");
+  f.refetch.mockImplementationOnce((o: HistoryOptions) => ({
+    ...page(o),
+    agent: { ...agent, archivedAt: "2026-01-01" },
+  }));
+  await click("Latest");
+  expect(visible()).toContain("Archived chat");
+  expect(visible()).toContain("unfinished note");
+  expect(view.root.findAllByProps({ label: "Send" })).toHaveLength(0);
+  expect(f.send).not.toHaveBeenCalled();
+});
+it.each(["hidden", "internal", "background"])("rejects a page that becomes %s", async (flag) => {
+  f.refetch.mockImplementationOnce((o: HistoryOptions) => ({
+    ...page(o),
+    agent: { ...agent, [flag]: true },
+  }));
+  await render();
+  expect(visible()).not.toContain("Final reply");
+  expect(button("Send").disabled).toBe(true);
+});
 it("fails closed on a changed workspace, offers a retry, and lets the user load the right chat", async () => {
   f.refetch.mockImplementationOnce((o: HistoryOptions) => ({
     ...page(o),

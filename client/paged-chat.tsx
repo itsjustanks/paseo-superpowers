@@ -21,6 +21,9 @@ type Agent = {
   workspaceId?: string | null;
   title?: string | null;
   archivedAt?: unknown;
+  hidden?: boolean;
+  internal?: boolean;
+  background?: boolean;
   pendingPermissions?: unknown[];
   activeTurn?: unknown;
   status?: string;
@@ -34,7 +37,13 @@ type Handle = {
   send(text: string, options: { activeTurnBehavior: "queue"; messageId: string }): Promise<void>;
 };
 function owned(agent: Agent | undefined | null, agentId: string, workspaceId: string) {
-  return agent?.id === agentId && agent.workspaceId === workspaceId;
+  return (
+    agent?.id === agentId &&
+    agent.workspaceId === workspaceId &&
+    !agent.hidden &&
+    !agent.internal &&
+    !agent.background
+  );
 }
 function isMessage(row: Entry) {
   return row.item.type === "user_message" || row.item.type === "assistant_message";
@@ -161,7 +170,9 @@ export function Chat({
   workspaceId,
   theme,
   tab,
+  readOnly = false,
 }: Pick<PluginAgentPanelProps, "agentId" | "workspaceId" | "theme"> & {
+  readOnly?: boolean;
   tab?: { setModified?(dirty: boolean): void; setTitle?(title: string | null): void };
 }) {
   const api = usePaseo();
@@ -186,7 +197,8 @@ export function Chat({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const c = theme.colors;
   const agent = page?.agent;
-  const canSend = !!agent && !agent.archivedAt && !agent.pendingPermissions?.length;
+  const archived = readOnly || !!agent?.archivedAt;
+  const canSend = !!agent && !archived && !agent.pendingPermissions?.length;
   useEffect(() => {
     tab?.setModified?.(!!draft);
   }, [tab, draft]);
@@ -243,25 +255,27 @@ export function Chat({
     mounted.current = true;
     let stop: ReturnType<NonNullable<Handle["timeline"]["subscribe"]>> | undefined;
     try {
-      stop = handle.timeline.subscribe?.(({ event }) => {
-        if (!mounted.current) return;
-        if (event.type === "subscription_error") {
-          setOffline(true);
-          return;
-        }
-        if (event.type === "subscription_restored") setOffline(false);
-        if (event.type === "rewind" || event.type === "replacement") {
-          setPage(undefined);
-          follow.current = true;
-          void read({ direction: "tail" });
-          return;
-        }
-        schedule();
-      });
-      stop?.ready?.catch(() => {
-        if (mounted.current) setOffline(true);
-      });
-      if (!stop) setOffline(true);
+      if (!readOnly) {
+        stop = handle.timeline.subscribe?.(({ event }) => {
+          if (!mounted.current) return;
+          if (event.type === "subscription_error") {
+            setOffline(true);
+            return;
+          }
+          if (event.type === "subscription_restored") setOffline(false);
+          if (event.type === "rewind" || event.type === "replacement") {
+            setPage(undefined);
+            follow.current = true;
+            void read({ direction: "tail" });
+            return;
+          }
+          schedule();
+        });
+        stop?.ready?.catch(() => {
+          if (mounted.current) setOffline(true);
+        });
+        if (!stop) setOffline(true);
+      }
     } catch {
       setOffline(true);
     }
@@ -273,7 +287,7 @@ export function Chat({
       timer.current = undefined;
       stop?.();
     };
-  }, [handle]);
+  }, [handle, readOnly]);
   async function send() {
     if (posting.current || !canSend || !draft.trim()) return;
     posting.current = true;
@@ -284,14 +298,22 @@ export function Chat({
     try {
       const fresh = (await handle.refresh())?.agent;
       if (!mounted.current) return;
-      if (!fresh || !owned(fresh, agentId, workspaceId) || fresh.archivedAt || fresh.pendingPermissions?.length) {
+      if (
+        !fresh ||
+        !owned(fresh, agentId, workspaceId) ||
+        fresh.archivedAt ||
+        fresh.pendingPermissions?.length
+      ) {
         say("Sending is unavailable. Check the chat and pending approvals.");
         return;
       }
       const attempt =
         retry.current?.text === text
           ? retry.current
-          : { text, messageId: "paged-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) };
+          : {
+              text,
+              messageId: "paged-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
+            };
       retry.current = attempt;
       attempted = true;
       await handle.send(text, { activeTurnBehavior: "queue", messageId: attempt.messageId });
@@ -379,43 +401,54 @@ export function Chat({
             ))}
         </ScrollView>
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderColor: c.border }}>
-          {!!agent?.pendingPermissions?.length && <Meta theme={theme}>Approval pending in Paseo.</Meta>}
-          {!!agent?.archivedAt && <Meta theme={theme}>Archived chat · Read only</Meta>}
+          {!archived && !!agent?.pendingPermissions?.length && (
+            <Meta theme={theme}>Approval pending in Paseo.</Meta>
+          )}
+          {archived && <Meta theme={theme}>Archived chat · Read only</Meta>}
           {!!delivery && <Meta theme={theme}>{delivery}</Meta>}
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-            <TextInput
-              multiline
-              accessibilityLabel="Message this chat"
-              placeholder="Message this chat"
-              placeholderTextColor={c.foregroundMuted}
-              value={draft}
-              onChangeText={(value) => {
-                write(value);
-                say("");
-              }}
-              editable={!sending}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: 44,
-                maxHeight: 130,
-                borderColor: c.border,
-                borderRadius: 12,
-                borderWidth: 1,
-                padding: 10,
-                color: c.foreground,
-                fontSize: 15,
-              }}
-            />
-            <Button
-              theme={theme}
-              primary
-              busy={sending}
-              disabled={!canSend || !draft.trim()}
-              label={agent?.activeTurn ? "Queue" : "Send"}
-              onPress={() => void send()}
-            />
-          </View>
+          {archived && !!draft && (
+            <ScrollView style={{ maxHeight: 130 }}>
+              <Text selectable style={{ color: c.foreground }}>
+                {draft}
+              </Text>
+            </ScrollView>
+          )}
+          {!archived && (
+            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+              <TextInput
+                multiline
+                accessibilityLabel="Message this chat"
+                placeholder="Message this chat"
+                placeholderTextColor={c.foregroundMuted}
+                value={draft}
+                onChangeText={(value) => {
+                  write(value);
+                  say("");
+                }}
+                editable={!sending}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 44,
+                  maxHeight: 130,
+                  borderColor: c.border,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  padding: 10,
+                  color: c.foreground,
+                  fontSize: 15,
+                }}
+              />
+              <Button
+                theme={theme}
+                primary
+                busy={sending}
+                disabled={!canSend || !draft.trim()}
+                label={agent?.activeTurn ? "Queue" : "Send"}
+                onPress={() => void send()}
+              />
+            </View>
+          )}
         </View>
       </View>
     </View>

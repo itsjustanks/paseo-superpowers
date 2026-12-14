@@ -26,6 +26,12 @@ Search by title or paste the exact Paseo chat ID. Pick the matching row.
 You can read the last answer and send the next message from here. The lookup
 uses chat metadata. Only the selected chat loads messages.
 
+For an archived conversation, paste its full Paseo chat ID and choose
+**Open by ID**. Direct links to Resume chat also work. The archive opens
+read-only. It stays out of search results and chat mentions. Opening an
+archive never restores the agent or sends a message. A new conversation
+that references the old ID has its own session, even in the same workspace.
+
 A workspace click can restore a failed native tab. If the public layout
 identifies the focused chat, Superpowers checks that chat before reopening
 the workspace. Other tabs keep their usual behaviour. If the layout is
