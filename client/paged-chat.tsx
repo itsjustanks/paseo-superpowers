@@ -166,12 +166,14 @@ export function PagedChat(props: PluginAgentPanelProps) {
 }
 
 export function Chat({
+  host,
+  navigation,
   agentId,
   workspaceId,
   theme,
   tab,
   readOnly = false,
-}: Pick<PluginAgentPanelProps, "agentId" | "workspaceId" | "theme"> & {
+}: Pick<PluginAgentPanelProps, "agentId" | "workspaceId" | "theme" | "host" | "navigation"> & {
   readOnly?: boolean;
   tab?: { setModified?(dirty: boolean): void; setTitle?(title: string | null): void };
 }) {
@@ -347,9 +349,22 @@ export function Chat({
             borderColor: c.border,
           }}
         >
-          <Text style={{ fontSize: 16, fontWeight: "600", color: c.foreground }} numberOfLines={1}>
-            {agent?.title || "Paged chat"}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text
+              style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: "600", color: c.foreground }}
+              numberOfLines={1}
+            >
+              {agent?.title || "Paged chat"}
+            </Text>
+            {agent && !archived && navigation?.openAgent && (
+              <Button
+                theme={theme}
+                label="Open native chat"
+                disabled={!!draft || sending}
+                onPress={() => navigation.openAgent({ agentId, serverId: host.id })}
+              />
+            )}
+          </View>
           <Row>
             <Button
               theme={theme}

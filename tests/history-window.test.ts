@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { historyWindow, HistoryChanged, type HistoryOptions } from "../shared/history-window";
-import { needsPaging } from "../server/history-route";
+import { registerHistoryRoute } from "../server/history-route";
 import { readRecentTurn } from "../server/completion/read-turn";
-import { bindHistoryHost, openSidebarChat, cancelPendingOpen } from "../client/history-navigation";
+import { bindHistoryHost, openHistory } from "../client/history-navigation";
 import type { ViewProps } from "../client/sidebar-sdk";
 import type { Ref } from "../client/sidebar-hierarchy";
 
@@ -49,7 +49,8 @@ describe("bounded timeline pages", () => {
       seen.unshift(...seq());
     }
     expect(seen).toEqual(Array.from({ length: 133 }, (_, i) => i + 1));
-    while (page.hasNewer) page = await historyWindow(source, "a", { direction: "after", cursor: page.endCursor });
+    while (page.hasNewer)
+      page = await historyWindow(source, "a", { direction: "after", cursor: page.endCursor });
     expect(page.entries.at(-1)?.seqStart).toEqual(latest.at(-1));
   });
   it("steps down after a size error without skipping or moving the cursor", async () => {
@@ -89,22 +90,16 @@ describe("bounded timeline pages", () => {
       HistoryChanged,
     );
   });
-  it("chooses pages for an enormous turn even with a trailing unscoped recap", async () => {
-    const f = fixture(95000);
-    const source = {
-      refetch: async (o: HistoryOptions) => {
-        const page = await f.refetch(o);
-        if (!page.hasNewer) page.entries.at(-1)!.turnId = "";
-        return page;
-      },
-    };
-    expect(await needsPaging(source, "a", "w")).toBe(true);
-    expect(f.refetch.mock.calls.map(([o]) => o.limit)).toEqual([1, 40, 1]);
-    expect(await needsPaging(f, "a", "other")).toBe(false);
-    expect(await needsPaging(fixture(95000, true), "a", "w")).toBe(false);
-    const small = fixture(89);
-    expect(await needsPaging(small, "a", "w")).toBe(false);
-    expect(small.refetch).toHaveBeenCalledOnce();
+  it("keeps cached clients on native chat without requesting any timeline", async () => {
+    const handle = vi.fn();
+    registerHistoryRoute({ handle } as any);
+    const ref = vi.fn();
+    const result = await handle.mock.calls[0][1](
+      { agentId: "a", workspaceId: "w" },
+      { paseo: { agents: { ref } } },
+    );
+    expect(result).toEqual({ paged: false });
+    expect(ref).not.toHaveBeenCalled();
   });
   it("keeps reports partial for oversized turns, complete for small turns and rejects superseded ones", async () => {
     const f = fixture(95000);
@@ -118,29 +113,20 @@ describe("bounded timeline pages", () => {
     expect((await readRecentTurn(fixture(170, true), "a", "2"))?.items).toHaveLength(11);
   });
 });
-it("opens a host-bound panel automatically, leaves ordinary chats native and ignores a late navigation", async () => {
+it("opens the workspace panel on explicit request for hosts without screens", () => {
   const ref = { hostId: "h", id: "a" } as Ref<"agent">,
     ws = { hostId: "h", id: "w" } as Ref<"workspace">;
-  const navigation = { openAgent: vi.fn(), openWorkspace: vi.fn() };
-  const view = { navigation, dismiss: vi.fn() } as unknown as ViewProps;
-  const openPanel = vi.fn(),
-    rpc = vi.fn().mockResolvedValueOnce({ paged: true }).mockResolvedValueOnce({ paged: false });
-  const dispose = bindHistoryHost("h", { openPanel, rpc });
+  const view = { dismiss: vi.fn() } as unknown as ViewProps;
+  const openPanel = vi.fn();
+  const dispose = bindHistoryHost("h", { openPanel });
   try {
-    await openSidebarChat(view, ref, ws);
+    openHistory(view, ref, ws);
     expect(openPanel).toHaveBeenCalledWith("paged-chat", {
       agentId: "a",
       workspaceId: "w",
       location: "workspace",
     });
-    expect(navigation.openAgent).not.toHaveBeenCalled();
-    await openSidebarChat(view, ref, ws);
-    expect(navigation.openAgent).toHaveBeenCalledWith(ref);
-    rpc.mockResolvedValue({ paged: true });
-    const pending = openSidebarChat(view, ref, ws);
-    cancelPendingOpen();
-    await pending;
-    expect(openPanel).toHaveBeenCalledOnce();
+    expect(view.dismiss).toHaveBeenCalledOnce();
   } finally {
     dispose();
   }

@@ -13,6 +13,7 @@ vi.mock("@getpaseo/plugin/client",()=>({getPaseoClient:()=>fixture.paseo,usePase
 vi.mock("../client/feedback",()=>({copyToClipboard:fixture.copy,Sheet:({children}:any)=><>{children}</>}));
 vi.mock("../client/chat-sidebar-actions",()=>({applyChatAction:fixture.action,renameWorkspace:fixture.renameWorkspace,horizontalSwipe:()=>false}));
 vi.mock("../client/provider-subagents",async importOriginal=>({...await importOriginal<typeof import("../client/provider-subagents")>(),renameNativeChat:fixture.renameChat}));
+import {bindHistoryHost} from "../client/history-navigation";
 import {ChatRow} from "../client/chat-row";
 import {ChatContextMenu,menuKeyIndex,menuPlacement} from "../client/chat-context-menu";
 import type {ChatRowData} from "../client/chat-sidebar-model";
@@ -165,4 +166,38 @@ it("shows real provider/model on a single line and exposes exact IDs and resume 
   await act(async()=>press("Session details"));
   expect(ui.root.findAllByType("Text" as never).some(node=>node.children.includes("Host: peer"))).toBe(true);
   await act(async()=>ui.unmount());expect(unsubscribe).toHaveBeenCalled();fixture.paseo={};
+});
+
+it("opens chats and restored workspaces natively even when an older server would force paging", async () => {
+  const client = {
+    openPanel: vi.fn(), openScreen: vi.fn(), rpc: vi.fn().mockResolvedValue({ paged: true }),
+    workspaceLayout: vi.fn(() => ({ get: () => ({
+      focusedTabId: "t",
+      tabs: [{ id: "t", panelId: "paseo/agent", params: { agentId: chat.id } }],
+    }) })),
+  };
+  const release = bindHistoryHost(chat.hostId, client);
+  try {
+    await act(async () => { ui = create(<Fixture />, {createNodeMock: refs}); });
+    const click = async () => act(async () => {
+      ui.root.findAllByType("Pressable" as never).find(n => n.props.onLongPress)!.props.onPress();
+    });
+    await click();
+    expect(fixture.navigate).toHaveBeenCalledWith(chat);
+    expect(client.openScreen).not.toHaveBeenCalled();
+    await act(async () => press("Actions for Review mobile"));
+    await act(async () => press("Open paged chat"));
+    expect(client.openScreen).toHaveBeenCalledOnce();
+    const {ref: _, ...item} = row.item;
+    const folder = {...row, kind: "workspace", item, chatCount: 1, workspaceCount: 0, status: "Idle", unread: false};
+    await act(async () => ui.update(<Fixture value={folder} />));
+    await click();
+    expect(fixture.navigate).toHaveBeenLastCalledWith(workspace);
+    expect(client.openScreen).toHaveBeenCalledOnce();
+    expect(client.openPanel).not.toHaveBeenCalled();
+    expect(client.rpc).not.toHaveBeenCalled();
+    expect(client.workspaceLayout).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
 });

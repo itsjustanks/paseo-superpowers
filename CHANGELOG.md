@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.4
+
+Requires Paseo 0.11.1 or newer.
+
+- Open chats and workspaces directly in Paseo, including long-running
+  conversations. The paged reader now opens only when explicitly selected.
+- Return to the native chat from the reader on supported hosts.
+
 ## 0.42.3
 
 Requires Paseo 0.11.1 or newer.

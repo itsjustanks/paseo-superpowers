@@ -1,12 +1,7 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ResumeChat, registerResumeChat } from "../client/resume-chat";
-import {
-  bindHistoryHost,
-  openSidebarChat,
-  openSidebarWorkspace,
-  resumeLocation,
-} from "../client/history-navigation";
+import { bindHistoryHost, openHistory, resumeLocation } from "../client/history-navigation";
 import type { ViewProps } from "../client/sidebar-sdk";
 import type { Ref } from "../client/sidebar-hierarchy";
 
@@ -37,23 +32,12 @@ const view = {
   dismiss: vi.fn(),
 } as unknown as ViewProps;
 const openScreen = vi.fn(),
-  openPanel = vi.fn(),
-  rpc = vi.fn();
-const layout = {
-  focusedTabId: "selected",
-  tabs: [
-    { id: "other", panelId: "paseo/agent", params: { agentId: "other" } },
-    { id: "selected", panelId: "paseo/agent", params: { agentId: "same" } },
-  ],
-};
-let state = layout;
+  openPanel = vi.fn();
 let off: () => void, tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  rpc.mockResolvedValue({ paged: true });
-  state = layout;
-  off = bindHistoryHost("one", { openScreen, openPanel, rpc, workspaceLayout: () => ({ get: () => state }) });
+  off = bindHistoryHost("one", { openScreen, openPanel });
   f.api.agents.ref.mockReturnValue({ refresh: f.refresh, timeline: { refetch: f.refetch }, send: f.send });
   f.refresh.mockResolvedValue({ agent });
   f.refetch.mockResolvedValue({
@@ -83,27 +67,29 @@ it("contributes a standalone global action without needing an agent pane", () =>
   action.onSelect({ openScreen });
   expect(openScreen).toHaveBeenCalledWith({ screenId: "resume-chat" });
 });
-it("checks the focused restored chat, not its siblings; bypasses workspace mount on a long turn", async () => {
-  await openSidebarWorkspace(view, workspace);
-  expect(rpc).toHaveBeenCalledWith(expect.anything(), { workspaceId: "wk", agentId: "same" });
+it("offers the reader on explicit request and never resolves it on a different host", () => {
+  openHistory(view, chat, workspace);
   expect(openScreen).toHaveBeenCalledWith({ screenId: "resume-chat", params: direct });
-  expect(view.navigation.openWorkspace).not.toHaveBeenCalled();
-  await openSidebarChat(view, chat, workspace);
-  expect(openScreen).toHaveBeenCalledTimes(2);
   expect(openPanel).not.toHaveBeenCalled();
+  expect(() => openHistory(view, chat, { ...workspace, hostId: "other" })).toThrow("host is unavailable");
+  expect(openScreen).toHaveBeenCalledOnce();
 });
-it("does not redirect a changed tab, file, or ordinary conversation", async () => {
-  const pending = openSidebarWorkspace(view, workspace);
-  state = { ...layout, focusedTabId: "other" };
-  await pending;
-  state = { ...layout, tabs: layout.tabs.map((t) => ({ ...t, panelId: "paseo/file" })) };
-  await openSidebarWorkspace(view, workspace);
-  state = layout;
-  rpc.mockResolvedValueOnce({ paged: false });
-  await openSidebarWorkspace(view, workspace);
-  expect(openScreen).not.toHaveBeenCalled();
-  expect(rpc).toHaveBeenCalledTimes(2);
-  expect(view.navigation.openWorkspace).toHaveBeenCalledTimes(3);
+it("lets a reader go back to the exact native chat without losing a draft", async () => {
+  const navigation = { openAgent: vi.fn(), openWorkspace: vi.fn() };
+  await act(async () => {
+    tree = create(<ResumeChat {...props} params={direct} navigation={navigation} />);
+  });
+  const button = () => tree!.root.findByProps({ label: "Open native chat" }).props;
+  const type = (text: string) =>
+    act(() => tree!.root.findByProps({ accessibilityLabel: "Message this chat" }).props.onChangeText(text));
+  type("draft");
+  expect(button().disabled).toBe(true);
+  expect(navigation.openAgent).not.toHaveBeenCalled();
+  type("");
+  expect(button().disabled).toBe(false);
+  act(() => button().onPress());
+  expect(navigation.openAgent).toHaveBeenCalledWith({ serverId: "one", agentId: "same" });
+  expect(f.send).not.toHaveBeenCalled();
 });
 it("opens the exact persisted chat from a direct link without restoring the failed tab or starting a turn", async () => {
   await mount(direct);
@@ -111,6 +97,7 @@ it("opens the exact persisted chat from a direct link without restoring the fail
   expect(JSON.stringify(tree!.toJSON())).toContain("Original reply");
   expect(f.send).not.toHaveBeenCalled();
   expect(f.search).not.toHaveBeenCalled();
+  expect(tree!.root.findAllByProps({ label: "Open native chat" })).toHaveLength(0);
 });
 it("does not fetch the transcript from another host, even after a stalled metadata read", async () => {
   let resolve!: (data: unknown) => void;
@@ -139,7 +126,11 @@ it("reads the original archived transcript without subscribing, composing or reo
   });
   f.refresh.mockResolvedValue({ agent: archived });
   // Even if a later snapshot no longer carries the flag, this visit stays read only.
-  await mount(direct);
+  const navigation = { openAgent: vi.fn(), openWorkspace: vi.fn() };
+  await act(async () => {
+    tree = create(<ResumeChat {...props} params={direct} navigation={navigation} />);
+  });
+  expect(tree!.root.findAllByProps({ label: "Open native chat" })).toHaveLength(0);
   expect(f.refetch).toHaveBeenCalledWith(expect.objectContaining({ wholeTurns: false, limit: 40 }));
   expect(JSON.stringify(tree!.toJSON())).toContain("Original reply");
   expect(JSON.stringify(tree!.toJSON())).toContain("Archived chat");

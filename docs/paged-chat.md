@@ -1,11 +1,9 @@
 # Paged chat
 
-Use Superpowers **Chats** and select a conversation. On supported hosts the
-plugin checks only the chat you open. Ordinary conversations use the native
-Paseo view. A very long turn can cause Paseo to request more data than a
-single message can carry. Superpowers opens an independent screen for that chat
-when it detects this risk. Older clients can use the workspace panel.
-You can also use the chat menu → **Open paged chat**.
+Superpowers **Chats**, search results and workspace rows open directly in
+Paseo. If you see “Logical message too large”, choose **Open paged chat**
+from the chat menu or use **Command Center → Resume chat**. This reader
+loads small pages without asking Paseo for an entire turn.
 
 **Older** and **Newer** move through stored activity. **Latest** returns to
 the live tail. Tool calls are grouped. Expand a group, then an item to read
@@ -32,18 +30,14 @@ read-only. It stays out of search results and chat mentions. Opening an
 archive never restores the agent or sends a message. A new conversation
 that references the old ID has its own session, even in the same workspace.
 
-A workspace click can restore a failed native tab. If the public layout
-identifies the focused chat, Superpowers checks that chat before reopening
-the workspace. Other tabs keep their usual behaviour. If the layout is
-unavailable, use Resume chat directly. Switching hosts clears the selection.
+On supported clients, **Open native chat** returns to the same active
+conversation on its original host. Send your draft or copy and clear it
+first. Switching hosts clears the selection.
 
 ## Boundaries
 
-- The host probes a single tail row and, for longer histories, up to 40
-  recent rows and a previous sample. A matching turn more than 4,096
-  sequence positions back indicates risk. Sequence numbers include streaming
-  updates. A long lightweight turn may qualify and a short heavy turn may
-  need the manual option. Only a routing decision returns from the probe.
+- Opening a row does not read history or estimate its size. Streamed
+  updates can span many sequence numbers without producing a large message.
 - The view requests at most 40 projected entries at once, without expanding
   whole turns. A size rejection halves the row limit at the same cursor.
   An individually oversized entry cannot be split by the SDK. A changed

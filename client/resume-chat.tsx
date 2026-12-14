@@ -8,7 +8,7 @@ import { Button, Meta } from "./kit";
 
 const localId = /^[a-zA-Z0-9_-]{1,128}$/;
 const exactId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-type Props = Pick<PluginScreenProps, "host" | "theme" | "params">;
+type Props = Pick<PluginScreenProps, "host" | "theme" | "params" | "navigation">;
 
 export function registerResumeChat(client: PluginClientContext) {
   if (typeof client.addScreen !== "function" || typeof client.openScreen !== "function") return;
@@ -25,7 +25,7 @@ export function registerResumeChat(client: PluginClientContext) {
   });
 }
 
-export function ResumeChat({ host, params, theme }: Props) {
+export function ResumeChat({ host, params, theme, navigation }: Props) {
   // Screen params can survive the native host picker. Never resolve a chat
   // reference on a different host, even when its local ID happens to exist.
   const initial =
@@ -36,6 +36,7 @@ export function ResumeChat({ host, params, theme }: Props) {
       key={JSON.stringify([host.id, initial, workspace])}
       host={host}
       theme={theme}
+      navigation={navigation}
       initial={initial}
       workspace={workspace}
     />
@@ -45,6 +46,7 @@ export function ResumeChat({ host, params, theme }: Props) {
 type Result = { id: string; title: string; workspace?: string };
 function Resume({
   host,
+  navigation,
   theme,
   initial,
   workspace,
@@ -87,7 +89,7 @@ function Resume({
       clearTimeout(timer);
     };
   }, [api, selected, initial, workspace]);
-  if (target) return <Chat {...target} theme={theme} />;
+  if (target) return <Chat {...target} theme={theme} host={host} navigation={navigation} />;
   if (selected)
     return (
       <View style={{ padding: 20 }}>

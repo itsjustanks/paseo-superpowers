@@ -1,4 +1,3 @@
-import { openSidebarWorkspace, openSidebarChat, cancelPendingOpen } from "./history-navigation";
 import { ChatList, SidebarAction, sidebarListStyle } from "./chat-sidebar";
 import React, { useEffect, useMemo, useState, type ComponentType } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
@@ -35,11 +34,11 @@ function ProjectRow({ item, ...props }: Props & { item: Ref<"project"> }) {
 }
 function WorkspaceRow({ item, ...props }: Props & { item: Ref<"workspace"> }) {
   const ws = sidebarSdk.useWorkspace(item);
-  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => void openSidebarWorkspace(props.view,item)} /> : null;
+  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => props.view.navigation.openWorkspace(item)} /> : null;
 }
 function AgentRow({ item, ...props }: Props & { item: Ref<"agent"> }) {
   const agent = sidebarSdk.useAgent(item);
-  return agent ? <Row {...props} kind="Chat" label={agent.title || agent.provider + " chat"} selected={props.view.active.agent?.key === item.key} open={() => void openSidebarChat(props.view,item,agent.workspace)} /> : null;
+  return agent ? <Row {...props} kind="Chat" label={agent.title || agent.provider + " chat"} selected={props.view.active.agent?.key === item.key} open={() => props.view.navigation.openAgent(item)} /> : null;
 }
 
 const projectQuery = { orderBy: "displayName" as const, groupBy: (p: Project) => [p.rootPath, { key: "name:" + rowKey(p.ref), title: p.displayName }] };
@@ -109,7 +108,6 @@ function NestedSidebar(view: ViewProps) {
 
 function ChatsSidebar({ view }: { view: ViewProps }) {
   const [tree, setTree] = useState(false);
-  useEffect(() => cancelPendingOpen, [view.active.agent?.key,view.active.workspace?.key]);
   return <View style={{ flex: 1, minHeight: 0 }}>
     {tree ? <View style={{ flex: 1, minHeight: 0 }}>
       <SidebarAction theme={view.theme} label="Back to chats" icon="ArrowLeft" onPress={() => setTree(false)} showLabel />
