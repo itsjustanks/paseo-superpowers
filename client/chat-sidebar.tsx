@@ -10,6 +10,7 @@ import { rowKey } from "./sidebar-hierarchy";
 import { sidebarSdk, type ViewProps } from "./sidebar-sdk";
 import { useHosts, useSettings } from "@getpaseo/plugin/client";
 import { ChatRow } from "./chat-row";
+import { openSidebarChat, cancelPendingOpen } from "./history-navigation";
 import { applyChatAction, unreadField } from "./chat-sidebar-actions";
 import { ChatGroupingSheet } from "./chat-grouping";
 import { ChatFolderSheet, folderDirectory } from "./chat-folders";
@@ -223,7 +224,7 @@ export function ChatList({ view, openTree }: { view: ViewProps; openTree(): void
         <TextInput ref={searchInput} accessibilityLabel="Search chats" placeholder="Search chats" placeholderTextColor={colors.foregroundMuted} value={query} onChangeText={setQuery}
           returnKeyType="search" onSubmitEditing={() => { const item = firstMatch;
             if (item) {
-              if (item.ref) view.navigation.openAgent(item.ref); else view.navigation.openWorkspace(item.workspace);
+              if (item.ref) void openSidebarChat(view, item.ref, item.workspace); else { cancelPendingOpen(); view.navigation.openWorkspace(item.workspace); }
               if (item.ref && item.unread) void applyChatAction(item, "read").catch(e => reportError(String(e)));
             } }} onKeyPress={e => { if (e.nativeEvent.key === "Escape") closeSearch(); }}
           onFocus={() => focusSearch(true)} onBlur={() => focusSearch(false)}

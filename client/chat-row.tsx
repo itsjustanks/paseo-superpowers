@@ -1,3 +1,4 @@
+import { openSidebarChat, openHistory, cancelPendingOpen } from "./history-navigation";
 import { chatIndent, SIDEBAR_AVATAR } from "./design";
 import { ProviderChildren, renameNativeChat, useProviderNavigation, useNativeSession, SessionFields } from "./provider-subagents";
 import { useMemo, useRef, useState } from "react";
@@ -123,9 +124,9 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
   }
   const act = (action: ChatAction) => run(() => applyChatAction(item, action), () => close());
   const openChat = () => {
-    if (workspace) { view.navigation.openWorkspace(item.workspace); return; }
+    if (workspace) { cancelPendingOpen(); view.navigation.openWorkspace(item.workspace); return; }
     if (!item.ref) return;
-    view.navigation.openAgent(item.ref);
+    void openSidebarChat(view, item.ref, item.workspace);
     if (item.unread) void run(() => applyChatAction(item, "read"), () => {});
   };
   const caption = sidebarRowDetails(item, { ...display, showProvider: false, showModel: false }, workspace);
@@ -148,6 +149,10 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
     {label:"Project avatar",icon:"Image",run:() => avatarEditor("project")},
     {label:"Workspace avatar",icon:"Image",run:() => avatarEditor("workspace")},
     ...(!workspace ? [
+      {label:"Open paged chat",icon:"MessagesSquare",run:()=>void run(async () => {
+        cancelPendingOpen();
+        openHistory(view, row.item.ref!, item.workspace);
+      }, close)},
       {label:"Session details",icon:"Fingerprint",run:()=>setPanel("session")},
       {label:"Copy Paseo ID",icon:"Copy",run:()=>void copySession(row.item.ref!.id)},
       ...(identity ? [

@@ -1,3 +1,4 @@
+import { bindHistoryHost } from "./history-navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -23,13 +24,14 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 
 export function registerProviderNavigation(client: PluginClientContext) {
   const api = client as unknown as HostClient & { paseo?: { hosts?: { list(): Promise<{ self: { serverId: string } }> } } };
+  let releaseHistory: (() => void) | undefined;
   let disposed = false, id: string | undefined;
   if (typeof api.rpc === "function" && api.paseo?.hosts) {
     void api.paseo.hosts.list().then(({ self }) => {
-      if (!disposed && self.serverId) { id = self.serverId; clients.set(id, api); announce(); }
+      if (!disposed && self.serverId) { id = self.serverId; clients.set(id, api); if(typeof client.openPanel === "function") releaseHistory = bindHistoryHost(id, client); announce(); }
     }).catch(() => {});
   }
-  return () => { disposed = true; if (id && clients.get(id) === api) { clients.delete(id); announce(); } };
+  return () => { disposed = true; releaseHistory?.(); if (id && clients.get(id) === api) { clients.delete(id); announce(); } };
 }
 
 export async function renameNativeChat(item: ChatItem, title: string) {

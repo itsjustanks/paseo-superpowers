@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.42.1
+
+Requires Paseo 0.11.1 or newer. Paged chat requires workspace panel support.
+
+- Superpowers Chats checks for long turns when opening a chat. It can open
+  [Paged chat](docs/paged-chat.md) with the original agent when a whole turn
+  would be risky to load. The context menu also offers Open paged chat.
+- Bound completion and CI history reads. Back off repeated pending checks
+  and share concurrent checks for the same repository, commit and PR.
+- Agent guidance recommends short script invocations and reusing running jobs.
+
 ## 0.42.0
 
 Requires Paseo 0.11.1 or newer.

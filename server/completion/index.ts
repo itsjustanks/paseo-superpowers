@@ -7,7 +7,8 @@ import { withDeadline } from "../memories/run";
 import { createCiWatch } from "./ci";
 import { ciHint } from "./github-ci";
 import { CaptureIndex } from "./captures";
-import { exactTurn, inspectTurn, type TurnItem, type TurnPage } from "./turn";
+import { readRecentTurn } from "./read-turn";
+import { inspectTurn, type TurnItem } from "./turn";
 
 type Agent = Pick<PluginHookAgent, "id" | "provider" | "parentAgentId" | "cwd" | "workspaceId"> & { background?: boolean };
 type Event = { agent: Agent; turnId: string | null };
@@ -30,6 +31,7 @@ type Open = { agentId: string; purpose: string; background?: boolean; untrusted?
 type OpenHost = { addHook?(name: "agent.open.before", fn: (event: { request: Open }) => Promise<Open | undefined>): () => void };
 const guidance = [
   "For substantial work, track open checks and delegated tasks. Verify results before claiming success. Preserve user choices and permissions.",
+  "Keep shell history small. Write long or reused scripts once in private task storage and invoke the file by path. Pass only changed arguments. In code mode, store the path rather than expanding a saved script or growing shell prefix on every call. Keep full logs there and return bounded summaries. Reuse job IDs and completion notifications. Avoid resubmitting scripts, replaying logs or polling unchanged state. Re-run checks only when inputs change or a failure needs verification.",
   "While CI is pending, continue independent work and recheck the target commit. Fix failures in scope. If CI is unavailable, run local equivalents and report the gap. Never bypass required checks or reviews.",
   "End with changes, checks and outstanding work. For visible UI changes, include current labelled screenshots. Save redacted PNG/JPEG files (≤512 KiB) under $PASEO_THREAD_STORAGE/reviews/ when available. Link as ![Phone](reviews/unique-name.png). Include desktop for responsive work. Explain missing evidence.",
 ].join(" ");
@@ -44,11 +46,9 @@ export function guideSession(request: Open, ci = false) {
 // Both SDK generations deliver these lifecycle events via server.on. In 0.20
 // the turn no longer arrives inline. Do not guess by time or latest message.
 async function readTurn(api: PaseoApi, end: End) {
-  if (Array.isArray(end.timeline) && end.timeline.length) return end.timeline;
+  if (Array.isArray(end.timeline) && end.timeline.length) return { items: end.timeline, partial: false };
   if (!end.turnId) return null;
-  const options = { direction: "tail" as const, limit: 1, wholeTurns: true };
-  const page = await withDeadline(api.agents.ref(end.agent.id).timeline.refetch(options), "the finished turn", 5000);
-  return exactTurn(page as unknown as TurnPage, end.agent.id, end.turnId);
+  return withDeadline(readRecentTurn(api.agents.ref(end.agent.id).timeline, end.agent.id, end.turnId), "the finished turn", 5000);
 }
 
 const maxWatch = 30 * 60_000;
@@ -193,14 +193,16 @@ export function registerCompletion(server: PluginServerContext, index = new Capt
       if (!current(s)) return;
       if (!options || (options.reports === "off" && !options.ciFollowThrough)) return remember(s);
       const mode = options.reports;
-      const rows = await readTurn(api, event);
+      const sample = await readTurn(api, event);
       if (!current(s)) return;
-      if (!rows?.length) return remember(s);
-      if (options.ciFollowThrough && outcome.kind === "completed") {
+      if (!sample?.items.length) return remember(s);
+      const rows = sample.items;
+      if (!sample.partial && options.ciFollowThrough && outcome.kind === "completed") {
         void ci.observe(api, agent, turnId, rows).catch(() => { /* No verified GitHub checkout. */ });
       }
       if (mode === "off") return remember(s);
       const { work, images, ...details } = inspectTurn(rows);
+      details.incomplete ||= sample.partial;
       if ((mode === "visual" && !details.visual) ||
           (!work && !s.workers.size && outcome.kind === "completed")) return remember(s);
       const captures: Completion["captures"] = [];
