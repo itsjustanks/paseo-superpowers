@@ -163,3 +163,37 @@ it("requires a matching head and enabled host before scheduling",async()=>{
   await tick();
   expect(f.inspect).not.toHaveBeenCalled();
 });
+
+it("backs off unchanged pending runs but still verifies a terminal result twice",async()=>{
+  const f=fixture();
+  f.inspect.mockResolvedValue("waiting");
+  await f.start();
+  await tick(3001);
+  await tick(45000);
+  expect(f.inspect).toHaveBeenCalledTimes(2);
+  await tick(45000);
+  expect(f.inspect).toHaveBeenCalledTimes(2);
+  f.inspect.mockResolvedValue("passed");
+  await tick(45000);
+  expect(f.inspect).toHaveBeenCalledTimes(3);
+  expect(f.send).not.toHaveBeenCalled();
+  await tick(15000);
+  expect(f.inspect).toHaveBeenCalledTimes(4);
+  expect(f.send).toHaveBeenCalledOnce();
+});
+it("coalesces concurrent shell checks for the same commit without merging the watches",async()=>{
+  const f=fixture();
+  let release!:(state:CheckState)=>void;
+  f.inspect.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  await f.start();
+  await f.watcher.observe(f.api,{...agent,id:"another"},"t",[last]);
+  await tick(3001);
+  expect(f.inspect).toHaveBeenCalledOnce();
+  release("waiting");
+  await tick(1);
+  expect(f.send).not.toHaveBeenCalled();
+  f.watcher.cancel(agent.id);
+  await tick(45000);
+  expect(f.inspect).toHaveBeenCalledTimes(2);
+  f.watcher.dispose();
+});

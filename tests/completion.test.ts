@@ -49,7 +49,7 @@ describe("provider-independent completion", () => {
     await f.end(event);
     expect(f.append).not.toHaveBeenCalled();
     await settle();
-    expect(f.refetch).toHaveBeenCalledWith({ direction:"tail",limit:1,wholeTurns:true });
+    expect(f.refetch).toHaveBeenCalledWith({ direction:"tail",limit:40,wholeTurns:false,projection:"projected" });
     expect(f.report()).toMatchObject({summary:"Updated the form.",visual:true,checks:{passed:1},captures:[{label:"Phone · 390px",aspectRatio:1.5}]});
     expect(JSON.stringify(f.report())).not.toMatch(/data:image|reviews\/phone|npm test/);
     await f.end(event); await settle();
@@ -143,6 +143,7 @@ describe("provider-independent completion", () => {
     const f=setup(); const open=f.events.get("agent.open.before")!;
     const request={agentId:"a",purpose:"interactive",appendSystemPrompt:["owner"],tools:["previous"]};
     const enhanced=await open({request});
+    expect(enhanced.appendSystemPrompt[1]).toContain("invoke the file by path");
     expect(enhanced.tools).toEqual(["previous"]);
     expect(enhanced.appendSystemPrompt).toHaveLength(2);
     expect(enhanced.appendSystemPrompt[1]).toContain("continue independent work and recheck the target commit");

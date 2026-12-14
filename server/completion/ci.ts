@@ -6,6 +6,7 @@ import { z } from "zod";
 import { paseoHome } from "../memories/env";
 import { withDeadline } from "../memories/run";
 import { checkout, commit, handoff, inspectGitHub, repository, type CheckState } from "./github-ci";
+import { historyWindow, type HistorySource } from "../../shared/history-window";
 import { exactTurn, type TurnItem, type TurnPage } from "./turn";
 
 const lifetime = 6 * 60 * 60_000;
@@ -17,14 +18,14 @@ const watchSchema = z.object({
 });
 type Watch = z.infer<typeof watchSchema>;
 type Agent = Pick<Watch, "id" | "cwd" | "workspaceId" | "provider">;
-type Entry = { watch: Watch; timer?: ReturnType<typeof setTimeout>; sample?: CheckState; errors: number };
+type Entry = { watch: Watch; timer?: ReturnType<typeof setTimeout>; sample?: CheckState; pendingDelay?: number; errors: number };
 type Delivery = { id: string; key: string; messageId: string; expires: number; depth: number };
 type Ref = {
   refresh(): Promise<{ agent?: Agent & {
     status: string; archivedAt?: string; parentAgentId?: string; background?: boolean;
     pendingPermissions?: unknown[]; activeTurn?: unknown; attentionReason?: string | null;
   } } | undefined>;
-  timeline: { refetch(options: { direction: "tail"; limit: number; wholeTurns: true }): Promise<TurnPage> };
+  timeline: HistorySource<TurnPage>;
   queue?: { list(): Promise<{ held: boolean; items: unknown[] }> };
   send(text: string, options: { activeTurnBehavior: "queue"; messageId: string }): Promise<void>;
 };
@@ -48,6 +49,17 @@ export function createCiWatch(enabled: () => Promise<boolean>, options: {
   const path = join(dir, "ci-watches.json");
   const readCheckout = options.readCheckout ?? checkout;
   const inspect = options.inspect ?? inspectGitHub;
+  // Only share an in-flight read of the same remote target. A terminal
+  // confirmation must always be a fresh read, never a cached green result.
+  const pending = new Map<string, Promise<CheckState>>();
+  function sample(target: Watch) {
+    const id = JSON.stringify([target.repo, target.sha, target.pr]);
+    const existing = pending.get(id);
+    if (existing) return existing;
+    const result = inspect(target).finally(() => pending.delete(id));
+    pending.set(id, result);
+    return result;
+  }
   const active = new Map<string, Entry>();
   const opening = new Map<string, symbol>();
   let history: Delivery[] = [];
@@ -127,14 +139,15 @@ export function createCiWatch(enabled: () => Promise<boolean>, options: {
     try {
       if (Date.now() >= w.expires || !await enabled()) return stop();
       if (!current()) return;
-      const state = await inspect(w);
+      const state = await sample(w);
       if (!current()) return;
       if (state === "obsolete") return stop();
       if (state === "unavailable") throw new Error("Incomplete check results");
       if (state === "waiting" || entry.sample !== state) {
         entry.sample = state;
         entry.errors = 0;
-        return schedule(api, entry, state === "waiting" ? 45_000 : 15_000);
+        entry.pendingDelay = state === "waiting" ? Math.min(180_000, (entry.pendingDelay ?? 22_500) * 2) : undefined;
+        return schedule(api, entry, entry.pendingDelay ?? 15_000);
       }
 
       const ref = api.agents.ref(w.id) as unknown as Ref;
@@ -142,7 +155,7 @@ export function createCiWatch(enabled: () => Promise<boolean>, options: {
       const local = await readCheckout(w.cwd);
       if (!current() || local.repo !== w.repo || local.sha !== w.sha) return stop();
       const [page, queue, snapshot, on] = await withDeadline(Promise.all([
-        ref.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }),
+        historyWindow(ref.timeline, w.id, { direction: "tail" }),
         ref.queue.list(), ref.refresh(), enabled(),
       ]), "the latest chat state", 8000);
       const a = snapshot?.agent;
