@@ -62,7 +62,6 @@ export default function contribute(client: PluginClientContext) {
   registerChatThemes(client);
   const stopCrossDaemonSync = contributeCrossDaemonClient(client);
   const shortcuts = typeof client.addSlashCommand === "function";
-  registerResumeChat(client);
   client.addWorkspacePanel({ id: "paged-chat", title: "Paged chat", icon: "MessagesSquare", context: "agent", locations: ["workspace"], Component: PagedChat });
   client.addWorkspacePanel({ id: "chat-page", title: "Chat page", icon: "FileText", context: "agent", locations: ["workspace", "explorer"], Component: ChatPage });
   client.addCommandCenterItem({ id: "chat-page", title: "Open this chat’s page", icon: "FileText", context: "agent", keywords: ["pages", "artifact", "genui"], onSelect({ openPanel }) { openPanel("chat-page"); } });
@@ -96,6 +95,7 @@ export default function contribute(client: PluginClientContext) {
   // A screen and the app's own sidebar row on Paseo 0.11 apps; the surface and sidebar item before.
   // On 0.11 the row also carries a status dot; pressing it opens a quick health check.
   registerMainScreen(client, { id: MAIN_SCREEN, title: "Tools", icon: "Network", Component: Surface, Trailing: makeStatusTrailing(makeQuickHealth(MAIN_SCREEN)) });
+  registerResumeChat(client);
   registerMainScreen(client, { id: "env-catalog", title: "Secrets", icon: "KeyRound", Component: EnvCatalogueScreen });
   if (nativeVault && typeof client.addSlashCommand === "function") registerVaultAccessCommands(client);
   const layouts = client as unknown as {workspaceLayout?(id:string):{open(target:{panelId:string;params?:{path:string}}):unknown}};
