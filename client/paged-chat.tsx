@@ -156,12 +156,12 @@ export function PagedChat(props: PluginAgentPanelProps) {
   return <Chat key={JSON.stringify([props.host.id, props.workspaceId, props.agentId])} {...props} />;
 }
 
-function Chat({
+export function Chat({
   agentId,
   workspaceId,
   theme,
   tab,
-}: PluginAgentPanelProps & {
+}: Pick<PluginAgentPanelProps, "agentId" | "workspaceId" | "theme"> & {
   tab?: { setModified?(dirty: boolean): void; setTitle?(title: string | null): void };
 }) {
   const api = usePaseo();

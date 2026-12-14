@@ -1,3 +1,4 @@
+import { registerResumeChat } from "./client/resume-chat";
 import { PagedChat } from "./client/paged-chat";
 import { registerCompletionCard } from "./client/completion";
 import { registerMcpAppResults } from "./client/mcp-app-result";
@@ -61,6 +62,7 @@ export default function contribute(client: PluginClientContext) {
   registerChatThemes(client);
   const stopCrossDaemonSync = contributeCrossDaemonClient(client);
   const shortcuts = typeof client.addSlashCommand === "function";
+  registerResumeChat(client);
   client.addWorkspacePanel({ id: "paged-chat", title: "Paged chat", icon: "MessagesSquare", context: "agent", locations: ["workspace"], Component: PagedChat });
   client.addWorkspacePanel({ id: "chat-page", title: "Chat page", icon: "FileText", context: "agent", locations: ["workspace", "explorer"], Component: ChatPage });
   client.addCommandCenterItem({ id: "chat-page", title: "Open this chat’s page", icon: "FileText", context: "agent", keywords: ["pages", "artifact", "genui"], onSelect({ openPanel }) { openPanel("chat-page"); } });

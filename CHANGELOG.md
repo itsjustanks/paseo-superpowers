@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.2
+
+Requires Paseo 0.11.1 or newer.
+
+- Resume a chat from Command Center by title or Paseo chat ID, even when
+  its original workspace tab fails to load. Keep replies in the same chat.
+- Check the focused native chat before reopening a workspace through the
+  Superpowers sidebar. Long turns open on an independent screen.
+
 ## 0.42.1
 
 Requires Paseo 0.11.1 or newer. Paged chat requires workspace panel support.

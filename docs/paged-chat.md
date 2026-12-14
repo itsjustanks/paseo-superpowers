@@ -3,20 +3,33 @@
 Use Superpowers **Chats** and select a conversation. On supported hosts the
 plugin checks only the chat you open. Ordinary conversations use the native
 Paseo view. A very long turn can cause Paseo to request more data than a
-single message can carry. Superpowers opens a workspace panel for that chat
-when it detects this risk. You can also use the chat menu → **Open paged chat**.
+single message can carry. Superpowers opens an independent screen for that chat
+when it detects this risk. Older clients can use the workspace panel.
+You can also use the chat menu → **Open paged chat**.
 
 **Older** and **Newer** move through stored activity. **Latest** returns to
 the live tail. Tool calls are grouped. Expand a group, then an item to read
-its details. The draft stays in this panel while you browse. **Send** targets
+its details. The draft stays in this view while you browse. **Send** targets
 the same agent and queues behind any running turn. An uncertain delivery
 does not resend by itself. Check Latest before retrying.
 
-The panel supports text replies. Use native Paseo for attachments, settings,
-permission decisions and provider controls. The panel does not change the
+The view supports text replies. Use native Paseo for attachments, settings,
+permission decisions and provider controls. The view does not change the
 provider session, rewrite history, clear context or start a new agent on open.
 Native links, restored native tabs and other sidebar providers still use
 Paseo's own pagination. The public SDK cannot intercept those requests.
+
+## If a saved tab fails to open
+
+Open **Command Center → Resume chat** on the host that owns the conversation.
+Search by title or paste the exact Paseo chat ID. Pick the matching row.
+You can read the last answer and send the next message from here. The lookup
+uses chat metadata. Only the selected chat loads messages.
+
+A workspace click can restore a failed native tab. If the public layout
+identifies the focused chat, Superpowers checks that chat before reopening
+the workspace. Other tabs keep their usual behaviour. If the layout is
+unavailable, use Resume chat directly. Switching hosts clears the selection.
 
 ## Boundaries
 
@@ -25,7 +38,7 @@ Paseo's own pagination. The public SDK cannot intercept those requests.
   sequence positions back indicates risk. Sequence numbers include streaming
   updates. A long lightweight turn may qualify and a short heavy turn may
   need the manual option. Only a routing decision returns from the probe.
-- The panel requests at most 40 projected entries at once, without expanding
+- The view requests at most 40 projected entries at once, without expanding
   whole turns. A size rejection halves the row limit at the same cursor.
   An individually oversized entry cannot be split by the SDK. A changed
   history or invalid cursor requires a fresh tail read. This never silently

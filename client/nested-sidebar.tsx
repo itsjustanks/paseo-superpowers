@@ -1,4 +1,4 @@
-import { openSidebarChat, cancelPendingOpen } from "./history-navigation";
+import { openSidebarWorkspace, openSidebarChat, cancelPendingOpen } from "./history-navigation";
 import { ChatList, SidebarAction, sidebarListStyle } from "./chat-sidebar";
 import React, { useEffect, useMemo, useState, type ComponentType } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
@@ -35,7 +35,7 @@ function ProjectRow({ item, ...props }: Props & { item: Ref<"project"> }) {
 }
 function WorkspaceRow({ item, ...props }: Props & { item: Ref<"workspace"> }) {
   const ws = sidebarSdk.useWorkspace(item);
-  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => {cancelPendingOpen();props.view.navigation.openWorkspace(item);}} /> : null;
+  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => void openSidebarWorkspace(props.view,item)} /> : null;
 }
 function AgentRow({ item, ...props }: Props & { item: Ref<"agent"> }) {
   const agent = sidebarSdk.useAgent(item);
