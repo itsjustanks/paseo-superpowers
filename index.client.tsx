@@ -1,3 +1,4 @@
+import { registerResumeChat } from "./client/resume-chat";
 import { PagedChat } from "./client/paged-chat";
 import { registerCompletionCard } from "./client/completion";
 import { registerMcpAppResults } from "./client/mcp-app-result";
@@ -94,6 +95,7 @@ export default function contribute(client: PluginClientContext) {
   // A screen and the app's own sidebar row on Paseo 0.11 apps; the surface and sidebar item before.
   // On 0.11 the row also carries a status dot; pressing it opens a quick health check.
   registerMainScreen(client, { id: MAIN_SCREEN, title: "Tools", icon: "Network", Component: Surface, Trailing: makeStatusTrailing(makeQuickHealth(MAIN_SCREEN)) });
+  registerResumeChat(client);
   registerMainScreen(client, { id: "env-catalog", title: "Secrets", icon: "KeyRound", Component: EnvCatalogueScreen });
   if (nativeVault && typeof client.addSlashCommand === "function") registerVaultAccessCommands(client);
   const layouts = client as unknown as {workspaceLayout?(id:string):{open(target:{panelId:string;params?:{path:string}}):unknown}};

@@ -1,9 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { Ref } from "./sidebar-hierarchy";
 import type { ViewProps } from "./sidebar-sdk";
-import { historyRoute } from "../shared/history-route";
 
-type Client = Pick<PluginClientContext, "openPanel" | "rpc">;
+type Client = Pick<PluginClientContext, "openPanel"> & Partial<Pick<PluginClientContext, "openScreen">>;
 const historyClientsKey = Symbol.for("daemon-link.history.clients");
 const root = globalThis as typeof globalThis & { [historyClientsKey]?: Map<string, Client> };
 const clients = (root[historyClientsKey] ??= new Map<string, Client>());
@@ -14,44 +13,21 @@ export function bindHistoryHost(hostId: string, client: Client) {
   };
 }
 
-export function openHistory(view: ViewProps, agent: Ref<"agent">, workspace: Ref<"workspace">) {
-  const client = clients.get(agent.hostId);
-  if (agent.hostId !== workspace.hostId || !client) throw Error("This chat’s host is unavailable.");
-  client.openPanel("paged-chat", { agentId: agent.id, workspaceId: workspace.id, location: "workspace" });
+export const resumeScreenId = "resume-chat";
+export function resumeLocation(hostId: string, agentId: string, workspaceId: string) {
+  return { screenId: resumeScreenId, params: { hostId, agentId, workspaceId } };
+}
+
+function reveal(client: Client, view: ViewProps, agentId: string, workspace: Ref<"workspace">) {
+  // A standalone screen does not need an already mounted agent pane, or a
+  // workspace whose restored tabs have finished loading.
+  if (client.openScreen) client.openScreen(resumeLocation(workspace.hostId, agentId, workspace.id));
+  else client.openPanel("paged-chat", { agentId, workspaceId: workspace.id, location: "workspace" });
   view.dismiss?.();
 }
 
-// The sidebar is shared across installations. Never choose the currently
-// selected host in place of the row's owning host.
-let generation = 0;
-export function cancelPendingOpen() {
-  generation++;
-}
-export async function openSidebarChat(view: ViewProps, agent: Ref<"agent">, workspace: Ref<"workspace">) {
-  const token = ++generation;
+export function openHistory(view: ViewProps, agent: Ref<"agent">, workspace: Ref<"workspace">) {
   const client = clients.get(agent.hostId);
-  if (!client || workspace.hostId !== agent.hostId) return view.navigation.openAgent(agent);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let paged = false;
-  try {
-    const timeout = new Promise<{ paged: boolean }>((resolve) => {
-      timer = setTimeout(() => resolve({ paged: false }), 1800);
-    });
-    paged = (
-      await Promise.race([client.rpc(historyRoute, { agentId: agent.id, workspaceId: workspace.id }), timeout])
-    ).paged;
-  } catch {
-    /* Older hosts still support the stock chat. */
-  } finally {
-    clearTimeout(timer);
-  }
-  if (generation !== token || clients.get(agent.hostId) !== client) return;
-  if (paged) {
-    try {
-      return openHistory(view, agent, workspace);
-    } catch {
-      /* Let the stock host handle navigation. */
-    }
-  }
-  view.navigation.openAgent(agent);
+  if (agent.hostId !== workspace.hostId || !client) throw Error("This chat’s host is unavailable.");
+  reveal(client, view, agent.id, workspace);
 }

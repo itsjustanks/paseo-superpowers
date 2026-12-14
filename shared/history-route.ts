@@ -1,7 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
-// Host-local. No account names, transcripts or cursors leave the host during discovery.
+// Compatibility response for clients that still request automatic routing.
 export const historyRoute = defineRpc({
   name: "daemon-link.history.route",
   input: z

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.42.4
+
+Requires Paseo 0.11.1 or newer.
+
+- Open chats and workspaces directly in Paseo, including long-running
+  conversations. The paged reader now opens only when explicitly selected.
+- Return to the native chat from the reader on supported hosts.
+
+## 0.42.3
+
+Requires Paseo 0.11.1 or newer.
+
+- Read archived conversations through Resume chat with an exact Paseo chat
+  ID or a direct link. The original stays archived and the current chat
+  keeps its own provider session.
+
+## 0.42.2
+
+Requires Paseo 0.11.1 or newer.
+
+- Resume a chat from Command Center by title or Paseo chat ID, even when
+  its original workspace tab fails to load. Keep replies in the same chat.
+- Check the focused native chat before reopening a workspace through the
+  Superpowers sidebar. Long turns open on an independent screen.
+
 ## 0.42.1
 
 Requires Paseo 0.11.1 or newer. Paged chat requires workspace panel support.
