@@ -1,9 +1,39 @@
-# Paged chat
+# Opening a chat
 
-Superpowers **Chats**, search results and workspace rows open directly in
-Paseo. If you see “Logical message too large”, choose **Open paged chat**
-from the chat menu or use **Command Center → Resume chat**. This reader
-loads small pages without asking Paseo for an entire turn.
+Select a chat in Superpowers **Chats**, search or the nested tree. Ordinary
+conversations open in Paseo. When the first page looks expensive, Superpowers
+opens a **Conversation** tab in that workspace. The same check applies when
+opening a workspace whose focused tab is a native chat. File and terminal
+tabs keep their usual behavior.
+
+The Conversation tab starts at the latest reply. Scroll up to load older
+messages in place, or choose **Load earlier messages** if the tool calls
+are folded and the page is short. Only six pages stay mounted. Scroll down
+to load newer messages again. **Latest** returns to live activity. The text
+draft stays with this panel while you browse. Send uses the same agent and
+queues behind any running turn. Open the native chat for attachments, model
+selection, permission decisions and other Paseo controls.
+
+## Account switches
+
+The small two-arrow indicator marks a ZeroSub Codex handoff. The chat keeps
+its original title and position among siblings. Selecting it follows the
+active tab, even after a switch back. Open the row menu to revisit the
+original chat or another earlier tab. Search also matches continuation titles.
+
+Superpowers checks the visible `zerosub.continued-from` labels against the
+local ZeroSub continuation index. With matching labels, the sidebar checks
+the active member every five seconds while mounted. The host returns only
+chat IDs. Pending, conflicting, hidden or incomplete groups stay separate,
+as do chats on different hosts or in different workspaces. This changes only
+the sidebar. ZeroSub owns the handoff, and Paseo keeps both native tabs,
+drafts and provider histories.
+
+## Manual recovery
+
+If you see “Logical message too large”, choose **Open paged chat** from
+the chat menu or use **Command Center → Resume chat**. This reader loads
+small pages without asking Paseo for an entire turn.
 
 **Older** and **Newer** move through stored activity. **Latest** returns to
 the live tail. Tool calls are grouped. Expand a group, then an item to read
@@ -36,8 +66,11 @@ first. Switching hosts clears the selection.
 
 ## Boundaries
 
-- Opening a row does not read history or estimate its size. Streamed
-  updates can span many sequence numbers without producing a large message.
+- The host inspects up to two small projected pages on a click. It uses
+  the progressive tab if the sample exceeds 512 KiB or the beginning of a
+  turn extends beyond the sample. It sends the client only a routing hint.
+  This is a heuristic. On older hosts, timeouts and unavailable layouts,
+  normal clicks use native navigation. **Open native chat** bypasses the check.
 - The view requests at most 40 projected entries at once, without expanding
   whole turns. A size rejection halves the row limit at the same cursor.
   An individually oversized entry cannot be split by the SDK. A changed

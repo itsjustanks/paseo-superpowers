@@ -60,17 +60,17 @@ export function useNativeSession(item: ChatItem | undefined, refreshKey: boolean
     if (!item) return;
     let active=true, unsubscribe: (()=>void) | undefined;
     const accept=(agent: Parameters<typeof sessionIdentity>[0] & {workspaceId?:string;archivedAt?:string|null}) => {
-      if (active && agent.id === item.ref.id && agent.workspaceId === item.workspace.id && !agent.archivedAt) setState({key:item.key,info:sessionIdentity(agent)});
+      if (active && agent.id === item.ref.id && agent.workspaceId === item.workspace.id && !agent.archivedAt) setState({key:item.ref.key,info:sessionIdentity(agent)});
     };
     try {
       const handle=getPaseoClient(item.ref.hostId).agents.ref(item.ref.id);
       const current=handle.current(); if(current) accept(current);
       unsubscribe=handle.subscribe(update=>{if(update.kind === "upsert") accept(update.agent);});
-      if (refreshKey || !current) void handle.refresh().then(result=>{if(result?.agent) accept(result.agent);}).catch(()=>{if(active)setState(previous=>({...previous,key:item.key,error:"Session details are unavailable on this host."}));});
-    } catch { setState({key:item.key,error:"Session details are unavailable on this host."}); }
+      if (refreshKey || !current) void handle.refresh().then(result=>{if(result?.agent) accept(result.agent);}).catch(()=>{if(active)setState(previous=>({...(previous?.key===item.ref.key ? previous : {}),key:item.ref.key,error:"Session details are unavailable on this host."}));});
+    } catch { setState({key:item.ref.key,error:"Session details are unavailable on this host."}); }
     return ()=>{active=false;unsubscribe?.();};
-  },[item?.key,item?.workspace.id,refreshKey]);
-  return state?.key === item?.key ? state : undefined;
+  },[item?.ref.key,item?.workspace.id,refreshKey]);
+  return state?.key === item?.ref.key ? state : undefined;
 }
 
 export function SessionFields({info,colors,copy,error}: {info:SessionIdentity; colors:ViewProps["theme"]["colors"];copy(value:string):void;error?:string}) {

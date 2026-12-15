@@ -1,3 +1,5 @@
+import { continuationLabel, useChatChains, collapseTree, type Chain, type Chains } from "./chat-chains";
+import { cancelOpening, openSidebarTarget } from "./history-navigation";
 import { ChatList, SidebarAction, sidebarListStyle } from "./chat-sidebar";
 import React, { useEffect, useMemo, useState, type ComponentType } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
@@ -32,13 +34,13 @@ function ProjectRow({ item, ...props }: Props & { item: Ref<"project"> }) {
   const project = sidebarSdk.useProject(item);
   return project ? <Row {...props} kind="Project" label={project.displayName} open={props.toggle} /> : null;
 }
-function WorkspaceRow({ item, ...props }: Props & { item: Ref<"workspace"> }) {
+function WorkspaceRow({ item, chains, ...props }: Props & { item: Ref<"workspace">; chains: Chains }) {
   const ws = sidebarSdk.useWorkspace(item);
-  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => props.view.navigation.openWorkspace(item)} /> : null;
+  return ws ? <Row {...props} kind="Workspace" label={ws.title || ws.name} selected={props.view.active.workspace?.key === item.key} open={() => openSidebarTarget(props.view, item, undefined, {chains})} /> : null;
 }
-function AgentRow({ item, ...props }: Props & { item: Ref<"agent"> }) {
+function AgentRow({ item, chain, ...props }: Props & { item: Ref<"agent">; chain?: Chain }) {
   const agent = sidebarSdk.useAgent(item);
-  return agent ? <Row {...props} kind="Chat" label={agent.title || agent.provider + " chat"} selected={props.view.active.agent?.key === item.key} open={() => props.view.navigation.openAgent(item)} /> : null;
+  return agent ? <Row {...props} kind={chain ? "Chat · Account switched" : "Chat"} label={agent.title || agent.provider + " chat"} selected={props.view.active.agent?.key === item.key || chain?.members.some(ref => ref.key === props.view.active.agent?.key)} open={() => agent.workspace ? openSidebarTarget(props.view,agent.workspace,chain?.active ?? item) : props.view.navigation.openAgent(item)} /> : null;
 }
 
 const projectQuery = { orderBy: "displayName" as const, groupBy: (p: Project) => [p.rootPath, { key: "name:" + rowKey(p.ref), title: p.displayName }] };
@@ -47,23 +49,24 @@ const workspaceQuery = { orderBy: "name" as const, where: (w: Workspace) => !w.b
 const agentQuery = { orderBy: "title" as const, where: (a: Agent) => !a.background,
     groupBy: (a: Agent) => {
       const parent = a.parentAgent ?? (a.parentAgentId ? { kind: "agent" as const, hostId: a.hostId, id: a.parentAgentId } : null);
-      return [rowKey(a.workspace), ...(parent ? [rowKey(parent)] : []), { key: "name:" + rowKey(a.ref), title: a.title || a.provider + " chat" }];
+      return [rowKey(a.workspace), ...continuationLabel(a), ...(parent ? [rowKey(parent)] : []), { key: "name:" + rowKey(a.ref), title: a.title || a.provider + " chat" }];
     } };
 
 function NestedSidebar(view: ViewProps) {
   const projects = sidebarSdk.useProjects(projectQuery);
   const workspaces = sidebarSdk.useWorkspaces(workspaceQuery);
   const agents = sidebarSdk.useAgents(agentQuery);
+  const chains = useChatChains(agents);
   const tree = useMemo(() => {
     const topology = <K extends Ref["kind"]>(groups: readonly Group<K>[]) => groups.filter(group => !group.key.startsWith("name:") && !group.key.startsWith("alias:"));
-    return sidebarHierarchy(topology(projects), topology(workspaces), topology(agents));
-  }, [projects, workspaces, agents]);
+    return sidebarHierarchy(topology(projects), topology(collapseTree(workspaces,chains)), topology(collapseTree(agents,chains)));
+  }, [projects, workspaces, agents, chains]);
   const names = useMemo(() => sidebarNames([...projects, ...workspaces, ...agents]), [projects, workspaces, agents]);
   const ancestors = useMemo(() => sidebarAncestors(tree), [tree]);
   const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [query, setQuery] = useState("");
   const searching = query.trim().length > 0;
-  const activeKey = view.active.agent ? rowKey(view.active.agent) : view.active.workspace ? rowKey(view.active.workspace) : "";
+  const activeKey = view.active.agent ? rowKey(chains.get(view.active.agent.key)?.root ?? view.active.agent) : view.active.workspace ? rowKey(view.active.workspace) : "";
   // Only reveal when selection/path changes: renames and status updates must not undo manual folds.
   const activePath = JSON.stringify(ancestors(activeKey).map(row => row.key));
   useEffect(() => {
@@ -99,8 +102,8 @@ function NestedSidebar(view: ViewProps) {
     renderItem={({ item: result }) => {
       const { item: { key, ref }, depth } = result;
       const props = { view, depth, context: "context" in result ? String(result.context) : undefined, expanded: !folded.has(key), childrenPresent: !searching && tree.has(key), toggle: () => searching ? browse(key) : toggle(key) };
-      if (ref.kind === "agent") return <AgentRow {...props} item={ref as Ref<"agent">} />;
-      if (ref.kind === "workspace") return <WorkspaceRow {...props} item={ref as Ref<"workspace">} />;
+      if (ref.kind === "agent") return <AgentRow {...props} chain={chains.get(ref.key)} item={ref as Ref<"agent">} />;
+      if (ref.kind === "workspace") return <WorkspaceRow {...props} chains={chains} item={ref as Ref<"workspace">} />;
       return <ProjectRow {...props} item={ref as Ref<"project">} />;
     }} />
   </View>;
@@ -108,6 +111,7 @@ function NestedSidebar(view: ViewProps) {
 
 function ChatsSidebar({ view }: { view: ViewProps }) {
   const [tree, setTree] = useState(false);
+  useEffect(() => () => cancelOpening(), [tree, view.active.workspace?.key, view.active.agent?.key]);
   return <View style={{ flex: 1, minHeight: 0 }}>
     {tree ? <View style={{ flex: 1, minHeight: 0 }}>
       <SidebarAction theme={view.theme} label="Back to chats" icon="ArrowLeft" onPress={() => setTree(false)} showLabel />

@@ -8,6 +8,8 @@ import {
   type HistoryRequest,
   type TimelinePage,
 } from "../shared/history-window";
+import { stackPages } from "../shared/history-stack";
+import { MarkdownPreview } from "./explorer/markdown-preview";
 import { Button, Meta, Row } from "./kit";
 
 type Theme = PluginAgentPanelProps["theme"];
@@ -107,7 +109,7 @@ function Detail({ row, theme }: { row: Entry; theme: Theme }) {
     </View>
   );
 }
-function Group({ rows, theme }: { rows: Entry[]; theme: Theme }) {
+function Group({ rows, theme, progressive }: { rows: Entry[]; theme: Theme; progressive: boolean }) {
   const [open, setOpen] = useState(false);
   const row = rows[0],
     mine = row.item.type === "user_message";
@@ -123,9 +125,13 @@ function Group({ rows, theme }: { rows: Entry[]; theme: Theme }) {
           backgroundColor: mine ? c.surface2 : undefined,
         }}
       >
-        <Text selectable style={{ color: c.foreground, fontSize: 15, lineHeight: 22 }}>
-          {row.item.text}
-        </Text>
+        {progressive && !mine && row.item.text.length <= 24000 ? (
+          <MarkdownPreview text={row.item.text} theme={theme} />
+        ) : (
+          <Text selectable style={{ color: c.foreground, fontSize: 15, lineHeight: 22 }}>
+            {row.item.text}
+          </Text>
+        )}
       </View>
     );
   const tools = rows.every((r) => r.item.type === "tool_call");
@@ -165,6 +171,16 @@ export function PagedChat(props: PluginAgentPanelProps) {
   return <Chat key={JSON.stringify([props.host.id, props.workspaceId, props.agentId])} {...props} />;
 }
 
+export function Conversation(props: PluginAgentPanelProps) {
+  return (
+    <Chat key={JSON.stringify([props.host.id, props.workspaceId, props.agentId])} {...props} progressive />
+  );
+}
+
+function pageKey(page: Page) {
+  return JSON.stringify([page.epoch, page.startCursor?.seq]);
+}
+
 export function Chat({
   host,
   navigation,
@@ -173,14 +189,23 @@ export function Chat({
   theme,
   tab,
   readOnly = false,
+  progressive = false,
 }: Pick<PluginAgentPanelProps, "agentId" | "workspaceId" | "theme" | "host" | "navigation"> & {
   readOnly?: boolean;
+  progressive?: boolean;
   tab?: { setModified?(dirty: boolean): void; setTitle?(title: string | null): void };
 }) {
   const api = usePaseo();
   const handle = useMemo(() => api.agents.ref(agentId) as unknown as Handle, [api, agentId]);
-  const [page, setPage] = useState<Page>(),
-    [loading, load] = useState(false),
+  const [pages, setPages] = useState<Page[]>([]);
+  const stack = useRef<Page[]>([]);
+  const page = pages.at(-1);
+  const first = pages[0];
+  const y = useRef(0);
+  const heights = useRef(new Map<string, number>());
+  const anchor = useRef<{ key: string; delta?: number } | null>(null);
+  const allowEdge = useRef(true);
+  const [loading, load] = useState(false),
     [error, fail] = useState("");
   const [draft, write] = useState(""),
     [sending, sendBusy] = useState(false),
@@ -208,6 +233,22 @@ export function Chat({
     tab?.setTitle?.(agent?.title || null);
   }, [tab, agent?.title]);
 
+  function clearPages() {
+    stack.current = [];
+    anchor.current = null;
+    heights.current.clear();
+    setPages([]);
+  }
+  function adjacent(direction: "before" | "after") {
+    if (reading.current) return;
+    const edge = direction === "before" ? stack.current[0] : stack.current.at(-1);
+    const cursor =
+      direction === "before" ? edge?.hasOlder && edge.startCursor : edge?.hasNewer && edge.endCursor;
+    if (!cursor) return;
+    allowEdge.current = false;
+    void read({ direction, cursor });
+  }
+
   function schedule() {
     dirty.current = true;
     if (!follow.current || !atBottom.current) {
@@ -225,23 +266,46 @@ export function Chat({
     if (reading.current && background) return;
     const token = ++serial.current;
     reading.current = true;
+    if (request.direction === "tail" && !background) anchor.current = null;
     if (!background) load(true);
     if (request.direction === "tail") dirty.current = false;
     try {
       const result = await historyWindow(handle.timeline, agentId, request);
       if (!mounted.current || serial.current !== token) return;
       if (!owned(result.agent, agentId, workspaceId)) throw new HistoryChanged();
-      follow.current = !result.hasNewer;
-      if (!background) atBottom.current = follow.current;
-      setPage(result);
+      if (progressive && background && !atBottom.current) {
+        dirty.current = true;
+        markChanged(true);
+        return;
+      }
+      const previous = stack.current;
+      const next = progressive ? stackPages(previous, result, request) : [result];
+      anchor.current = null;
+      if (progressive && request.direction !== "tail") {
+        // RN Web observes size, not movement. The newly mounted page always
+        // measures, while a retained page may just move without a resize.
+        const dropped = previous[0] && !next.includes(previous[0]);
+        const removed = dropped ? heights.current.get(pageKey(previous[0])) : undefined;
+        if (request.direction === "before") anchor.current = { key: pageKey(result) };
+        else if (removed !== undefined) anchor.current = { key: pageKey(result), delta: -(removed + 14) };
+        atBottom.current = false;
+      } else if (!background) atBottom.current = !result.hasNewer;
+      for (const key of heights.current.keys())
+        if (!next.some((p) => pageKey(p) === key)) heights.current.delete(key);
+      stack.current = next;
+      setPages(next);
+      follow.current = !next.at(-1)?.hasNewer;
       fail("");
-      if (follow.current) markChanged(false);
-      if (!background && !follow.current) scroll.current?.scrollTo({ y: 0, animated: false });
-      else if (!background) scroll.current?.scrollToEnd({ animated: false });
+      if (request.direction === "tail") {
+        markChanged(false);
+        allowEdge.current = true;
+      }
+      if (!background && !progressive && !follow.current) scroll.current?.scrollTo({ y: 0, animated: false });
+      else if (!background && atBottom.current) scroll.current?.scrollToEnd({ animated: false });
     } catch (e) {
       if (!mounted.current || serial.current !== token) return;
       if (e instanceof HistoryChanged) {
-        setPage(undefined);
+        clearPages();
         follow.current = false;
       }
       fail(e instanceof HistoryChanged ? e.message : "Couldn’t load this page. Retry with Latest.");
@@ -266,7 +330,7 @@ export function Chat({
           }
           if (event.type === "subscription_restored") setOffline(false);
           if (event.type === "rewind" || event.type === "replacement") {
-            setPage(undefined);
+            clearPages();
             follow.current = true;
             void read({ direction: "tail" });
             return;
@@ -354,7 +418,7 @@ export function Chat({
               style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: "600", color: c.foreground }}
               numberOfLines={1}
             >
-              {agent?.title || "Paged chat"}
+              {agent?.title || (progressive ? "Conversation" : "Paged chat")}
             </Text>
             {agent && !archived && navigation?.openAgent && (
               <Button
@@ -365,30 +429,40 @@ export function Chat({
               />
             )}
           </View>
-          <Row>
+          {!progressive && (
+            <Row>
+              <Button
+                theme={theme}
+                label="Older"
+                disabled={loading || !page?.hasOlder}
+                onPress={() => {
+                  if (page?.startCursor) void read({ direction: "before", cursor: page.startCursor });
+                }}
+              />
+              <Button
+                theme={theme}
+                label="Newer"
+                disabled={loading || !page?.hasNewer}
+                onPress={() => {
+                  if (page?.endCursor) void read({ direction: "after", cursor: page.endCursor });
+                }}
+              />
+              <Button
+                theme={theme}
+                label={changed ? "Latest •" : "Latest"}
+                disabled={loading}
+                onPress={() => void read({ direction: "tail" })}
+              />
+            </Row>
+          )}
+          {progressive && (changed || !!error || offline || page?.hasNewer) && (
             <Button
               theme={theme}
-              label="Older"
-              disabled={loading || !page?.hasOlder}
-              onPress={() => {
-                if (page?.startCursor) void read({ direction: "before", cursor: page.startCursor });
-              }}
-            />
-            <Button
-              theme={theme}
-              label="Newer"
-              disabled={loading || !page?.hasNewer}
-              onPress={() => {
-                if (page?.endCursor) void read({ direction: "after", cursor: page.endCursor });
-              }}
-            />
-            <Button
-              theme={theme}
-              label={changed ? "Latest •" : "Latest"}
+              label={changed ? "New activity · Latest" : "Latest"}
               disabled={loading}
               onPress={() => void read({ direction: "tail" })}
             />
-          </Row>
+          )}
           {!!error && (
             <Text accessibilityLiveRegion="polite" style={{ color: c.statusDanger }}>
               {error}
@@ -398,11 +472,24 @@ export function Chat({
         </View>
         <ScrollView
           ref={scroll}
-          style={{ flex: 1, minHeight: 0 }}
+          accessibilityLabel="Conversation history"
+          style={{ flex: 1, minHeight: 0, ...(progressive ? { overflowAnchor: "none" } : {}) }}
           contentContainerStyle={{ padding: 14, gap: 14 }}
           scrollEventThrottle={100}
           onScroll={({ nativeEvent: e }) => {
-            atBottom.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 48;
+            const pos = e.contentOffset.y;
+            const up = pos < y.current;
+            const down = pos > y.current;
+            y.current = pos;
+            const remaining = e.contentSize.height - e.layoutMeasurement.height - pos;
+            atBottom.current = remaining <= 48 && !(up && pos < 64);
+            if (!progressive) return;
+            if (pos > 64 && remaining > 64) allowEdge.current = true;
+            if (!loading && !error && !reading.current && allowEdge.current) {
+              if (up && pos < 64) adjacent("before");
+              if (down && remaining < 64) adjacent("after");
+            }
+            if (follow.current && atBottom.current && dirty.current && !reading.current) schedule();
           }}
           onContentSizeChange={() => {
             if (follow.current && atBottom.current) scroll.current?.scrollToEnd({ animated: false });
@@ -410,10 +497,55 @@ export function Chat({
         >
           {!page && loading && <Meta theme={theme}>Loading recent messages…</Meta>}
           {page && !page.entries.length && <Meta theme={theme}>No messages yet.</Meta>}
-          {page &&
-            groupEntries(page.entries).map((rows) => (
-              <Group key={page.epoch + "-" + rows[0].seqStart} rows={rows} theme={theme} />
-            ))}
+          {progressive && first && (
+            <View style={{ height: 44, justifyContent: "center" }}>
+              {first.hasOlder ? (
+                <Button
+                  theme={theme}
+                  label="Load earlier messages"
+                  disabled={loading}
+                  onPress={() => adjacent("before")}
+                />
+              ) : (
+                <Meta theme={theme}>Beginning of chat</Meta>
+              )}
+            </View>
+          )}
+          {pages.map((part) => {
+            const key = pageKey(part);
+            return (
+              <View
+                key={key}
+                style={{ gap: 14 }}
+                onLayout={(event) => {
+                  if (!progressive) return;
+                  const height = event.nativeEvent.layout.height;
+                  if (!height || !stack.current.includes(part)) return;
+                  heights.current.set(key, height);
+                  if (anchor.current?.key !== key) return;
+                  const delta = anchor.current.delta ?? height + 14;
+                  anchor.current = null;
+                  if (delta) {
+                    y.current = Math.max(0, y.current + delta);
+                    scroll.current?.scrollTo({ y: y.current, animated: false });
+                    allowEdge.current = true;
+                  }
+                }}
+              >
+                {groupEntries(part.entries).map((rows) => (
+                  <Group key={rows[0].seqStart} rows={rows} theme={theme} progressive={progressive} />
+                ))}
+              </View>
+            );
+          })}
+          {progressive && page?.hasNewer && (
+            <Button
+              theme={theme}
+              label="Load newer messages"
+              disabled={loading}
+              onPress={() => adjacent("after")}
+            />
+          )}
         </ScrollView>
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderColor: c.border }}>
           {!archived && !!agent?.pendingPermissions?.length && (

@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/react-native";
+import { continuationLabel, useChatChains } from "./chat-chains";
+import { openSidebarTarget } from "./history-navigation";
 import { chatDirectory, chatPlacements, chatStatus, workspaceOutline, movePinned, persistPinnedOrder } from "./chat-sidebar-model";
 import { PinnedReorder, type PinnedMeasurements } from "./pinned-reorder";
 import { rowKey } from "./sidebar-hierarchy";
@@ -39,7 +41,7 @@ const chatQuery: Parameters<typeof sidebarSdk.useAgents>[0] = {
   orderBy: ["lastActivityAt", "desc"], where: a => !a.background || !!a.parentAgent || !!a.parentAgentId,
   groupBy(a) {
     const parent = a.parentAgent?.key ?? (a.parentAgentId ? JSON.stringify([a.hostId, a.parentAgentId]) : null);
-    return ["activity", rowKey(a.workspace), { key: "name:" + a.ref.key, title: a.title || a.provider + " chat" },
+    return ["activity", ...continuationLabel(a), rowKey(a.workspace), { key: "name:" + a.ref.key, title: a.title || a.provider + " chat" },
       "status:" + chatStatus(a), ...smartFolderGroups(a), ...(a.createdAt ? ["created:" + a.createdAt] : []), ...(a.metadata?.[unreadField] === true ? ["unread"] : []), ...(a.lastActivityAt ? ["time:" + a.lastActivityAt] : []), ...(parent ? ["parent:" + parent] : [])];
   },
 };
@@ -77,7 +79,7 @@ function useNavigationDirectory(current: Directory, selection: ViewProps["active
   const [, redraw] = useState(0);
   const cached = previous.current;
   const active = selection.workspace ? cached?.directory.workspaceItems.get(rowKey(selection.workspace))
-    : selection.agent ? cached?.directory.items.get(selection.agent.key) : undefined;
+    : selection.agent ? cached?.directory.items.get(selection.agent.key) ?? [...(cached?.directory.items.values() ?? [])].find(row => row.ref.key === selection.agent?.key) : undefined;
   const bridge = !!active && !current.workspaceItems.size && !current.items.size && cached?.scope === scope
     && hosts.some(host => host.serverId === active.workspace.hostId && host.status === "online");
   useLayoutEffect(() => {
@@ -143,7 +145,8 @@ export function ChatList({ view, openTree }: { view: ViewProps; openTree(): void
     if (searchVisible) closeSearch();
     else setSearchOpen(true);
   }
-  const snapshot = useMemo(() => chatDirectory(workspaces, agents, hosts), [workspaces, agents, hosts]);
+  const chains = useChatChains(agents);
+  const snapshot = useMemo(() => chatDirectory(workspaces, agents, hosts, chains), [workspaces, agents, hosts, chains]);
   const directory = useNavigationDirectory(snapshot, view.active, hosts);
   const committedPlacements = useRef<ReturnType<typeof chatPlacements>>(new Map());
   const placements = useMemo(() => chatPlacements(directory.items, committedPlacements.current), [directory]);
@@ -223,8 +226,9 @@ export function ChatList({ view, openTree }: { view: ViewProps; openTree(): void
         <TextInput ref={searchInput} accessibilityLabel="Search chats" placeholder="Search chats" placeholderTextColor={colors.foregroundMuted} value={query} onChangeText={setQuery}
           returnKeyType="search" onSubmitEditing={() => { const item = firstMatch;
             if (item) {
-              if (item.ref) view.navigation.openAgent(item.ref); else view.navigation.openWorkspace(item.workspace);
-              if (item.ref && item.unread) void applyChatAction(item, "read").catch(e => reportError(String(e)));
+              openSidebarTarget(view, item.workspace, item.ref, {chains, onOpen: () => {
+                if (item.ref && item.unread) void applyChatAction(item, "read").catch(e => reportError(String(e)));
+              }});
             } }} onKeyPress={e => { if (e.nativeEvent.key === "Escape") closeSearch(); }}
           onFocus={() => focusSearch(true)} onBlur={() => focusSearch(false)}
           autoCapitalize="none" autoCorrect={false} style={{ ...(Platform.OS === "web" ? { outlineStyle: "none" as never } : {}), flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: 8, fontSize: 13, color: colors.foreground }} />
@@ -252,7 +256,7 @@ export function ChatList({ view, openTree }: { view: ViewProps; openTree(): void
           onPress={reordering ? () => setReordering(false) : startReordering} />}
       </View> :
         (() => {
-          const content = <ChatRow display={display} row={row} view={view} avatars={avatars} saveAvatar={saveAvatar} editing={editing === row.key} edit={open => edit(open ? row.key : null)} toggle={() => expand(previous => new Map(previous).set(row.key, !row.open))} />;
+          const content = <ChatRow chains={chains} display={display} row={row} view={view} avatars={avatars} saveAvatar={saveAvatar} editing={editing === row.key} edit={open => edit(open ? row.key : null)} toggle={() => expand(previous => new Map(previous).set(row.key, !row.open))} />;
           return reordering && group === "Activity" && row.depth === 0 && pinnedRoots.includes(row.key)
             ? <PinnedReorder id={row.key} label={row.item.title} order={pinnedRoots} theme={theme} disabled={prefs.status !== "ready" || prefs.saving || !!customFolder || !!query.trim() || (folder !== "all" && folder !== "pinned")}
                 measurements={measurements.current} move={(source,target) => { void reorder(source,target); }}>{content}</PinnedReorder>

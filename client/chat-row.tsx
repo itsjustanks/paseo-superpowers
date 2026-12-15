@@ -1,4 +1,4 @@
-import { openHistory } from "./history-navigation";
+import { openHistory, openSidebarTarget } from "./history-navigation";
 import { chatIndent, SIDEBAR_AVATAR } from "./design";
 import { ProviderChildren, renameNativeChat, useProviderNavigation, useNativeSession, SessionFields } from "./provider-subagents";
 import { useMemo, useRef, useState } from "react";
@@ -54,10 +54,10 @@ function Avatar({ value, size, initial, background }: { value?: string; size: nu
   </View>;
 }
 
-type Props = { row: ChatRowData | WorkspaceRowData; view: ViewProps; toggle(): void; editing: boolean; edit(open: boolean): void;
+type Props = { chains?: import("./chat-chains").Chains; row: ChatRowData | WorkspaceRowData; view: ViewProps; toggle(): void; editing: boolean; edit(open: boolean): void;
   display?: SidebarDisplay; avatars: Record<string, string>; saveAvatar(id: string, value: string): Promise<void> };
 
-export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar, display = defaultSidebarDisplay }: Props) {
+export function ChatRow({ row, view, chains, toggle, editing, edit, avatars, saveAvatar, display = defaultSidebarDisplay }: Props) {
   const { item, open, count } = row, { colors } = view.theme;
   const workspace = row.kind === "workspace";
   const nativeSession=useNativeSession(row.kind === "chat" ? row.item : undefined,editing);
@@ -82,7 +82,14 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
   const [panel, setPanel] = useState<"actions" | "archive" | "project" | "workspace" | "rename" | "session" | "share">("actions");
   const [draft, setDraft] = useState(""), [error, setError] = useState(""), [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const active = workspace ? view.active.workspace?.key === item.workspace.key : view.active.agent?.key === item.key;
+  const switched = !workspace && item.chain;
+  const switchIcon = switched && (
+    <View testID="chat-account-switch" {...(Platform.OS === "web" ? {title:"Account switched via ZeroSub"} : {})}>
+      <Icon name="ArrowLeftRight" size={13} color={colors.foregroundMuted} />
+    </View>
+  );
+  const active = workspace ? view.active.workspace?.key === item.workspace.key :
+    view.active.agent?.key === item.key || !!item.chain?.members.some(ref => ref.key === view.active.agent?.key);
   const workspaceKey = "workspace:" + item.workspace.key, projectKey = item.project.id;
   const avatarKey = panel === "workspace" ? workspaceKey : projectKey;
   const trigger = useRef<FocusTarget | null>(null), main = useRef<FocusTarget | null>(null);
@@ -124,10 +131,11 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
   }
   const act = (action: ChatAction) => run(() => applyChatAction(item, action), () => close());
   const openChat = () => {
-    if (workspace) return view.navigation.openWorkspace(item.workspace);
-    if (!item.ref) return;
-    view.navigation.openAgent(item.ref);
-    if (item.unread) void run(() => applyChatAction(item, "read"), () => {});
+    openSidebarTarget(view, item.workspace, item.ref, {
+      chains, onOpen: () => {
+        if (item.ref && item.unread) void run(() => applyChatAction(item, "read"), () => {});
+      }
+    });
   };
   const caption = sidebarRowDetails(item, { ...display, showProvider: false, showModel: false }, workspace);
   function avatarEditor(which: "project" | "workspace") {
@@ -137,7 +145,7 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
   async function saveTitle() {
     const name = draft.trim();
     if (!name || name === title || busy.current) return;
-    await run(() => row.kind === "workspace" ? renameWorkspace(row.item, name) : renameNativeChat(row.item, name), close);
+    await run(() => row.kind === "workspace" ? renameWorkspace(row.item, name) : renameNativeChat(row.item.chain ? {...row.item,ref:row.item.chain.root} : row.item, name), close);
   }
   const copySession=(value:string)=>run(async()=>{if(!await copyToClipboard(value))throw Error("Could not copy session details.");},close);
   const contextDetails=[`Title: ${title}`,`Project: ${item.project.name}`,`Project ref: ${item.project.id}`,`Host: ${item.workspace.hostId}`,`Workspace ID: ${item.workspace.id}`];
@@ -149,6 +157,11 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
     {label:"Project avatar",icon:"Image",run:() => avatarEditor("project")},
     {label:"Workspace avatar",icon:"Image",run:() => avatarEditor("workspace")},
     ...(!workspace ? [
+      ...(switched ? switched.members.filter(m => m.key !== switched.active.key).map((member, i) => ({
+        label: member.key === switched.root.key ? "Open original chat" : "Open earlier chat " + (i+1),
+        icon: "History", run: () => { close(); openSidebarTarget(view, item.workspace, member); }
+      })) : []),
+      {label:"Open native chat",icon:"MessagesSquare",run:()=>{close(); openSidebarTarget(view,item.workspace,item.ref,{native:true});}},
       {label:"Open paged chat",icon:"MessagesSquare",run:()=>void run(async () => {
         openHistory(view, row.item.ref!, item.workspace);
       }, close)},
@@ -171,16 +184,18 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
   return <View style={{ minWidth: 0, marginHorizontal: 4, marginTop: workspace && !depth ? 8 : 0, marginLeft: 4 + chatIndent(depth), borderLeftWidth: depth ? 1 : 0, borderLeftColor: colors.border }}>
     <View {...swipe.panHandlers} {...(Platform.OS === "web" ? { onMouseEnter: () => hover(true), onMouseLeave: () => hover(false), onContextMenu: (event: { preventDefault(): void; clientX: number; clientY: number }) => { event.preventDefault(); toggleActions(true,{x:event.clientX,y:event.clientY},main.current); } } : {})} style={{ flexDirection: "row", alignItems: "center", paddingLeft: SIDEBAR_AVATAR.inset, borderRadius: 9, backgroundColor: active || editing ? colors.surface2 : hovered || focused ? colors.surface1 : "transparent" }}>
       {workspace && display.showAvatar && <Avatar value={avatars[workspaceKey] || avatars[projectKey]} size={depth ? SIDEBAR_AVATAR.childSize : SIDEBAR_AVATAR.size} initial={Array.from(item.project.name.trim())[0]?.toLocaleUpperCase()} background={avatarColor(projectKey)} />}
-      <Pressable ref={node => {main.current = node;}} {...(Platform.OS === "web" ? {onKeyDown:(e:Parameters<typeof contextKey>[0]) => contextKey(e,main.current)} : {})} accessibilityRole="button" accessibilityState={{ selected: active }} {...(Platform.OS === "web" ? {"aria-current":active ? "page" as const : undefined} : {})} accessibilityLabel={[targetLabel, ...(workspace ? [] : [role]), status, caption, ...(providerModel ? [providerModel] : []), ...(unread ? ["Unread"] : [])].join(", ")}
+      <Pressable ref={node => {main.current = node;}} {...(Platform.OS === "web" ? {onKeyDown:(e:Parameters<typeof contextKey>[0]) => contextKey(e,main.current)} : {})} accessibilityRole="button" accessibilityState={{ selected: active }} {...(Platform.OS === "web" ? {"aria-current":active ? "page" as const : undefined} : {})} accessibilityLabel={[targetLabel, ...(workspace ? [] : [role]), status, ...(switched ? ["Account switched via ZeroSub"] : []), caption, ...(providerModel ? [providerModel] : []), ...(unread ? ["Unread"] : [])].join(", ")}
         onFocus={() => focus(true)} onBlur={() => focus(false)} onPress={openChat} onLongPress={event => toggleActions(true,{x:event.nativeEvent.pageX,y:event.nativeEvent.pageY},main.current)} style={({ pressed }) => ({ flex: 1, minWidth: 0, paddingHorizontal: compact ? 6 : 8, paddingVertical: 6,
           minHeight: sidebarRowHeight(display, compact), flexDirection: compact ? "row" : "column",
           alignItems: compact ? "center" : "stretch", justifyContent: "center", gap: 4, opacity: pressed ? 0.78 : 1 })}>
         <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: compact ? 1.2 : undefined, minWidth: 0, fontSize: !depth && (workspace || row.kind === "chat" && row.primary) ? 14 : 13, lineHeight: 20, fontWeight: workspace || row.kind === "chat" && row.primary || unread ? "600" : "500", color: colors.foreground }}>{title}</Text>
         {compact ? <>
+          {switchIcon}
           {!!compactDetails && <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0, fontSize: 11, color: colors.foregroundMuted }}>{compactDetails}</Text>}
           {unread && <Icon name="Mail" size={12} color={colors.accent} />}
           <ChatStatusBadge status={status} colors={colors} />
         </> : <View style={{flexDirection: "row", alignItems: "center", gap: 4}}>
+          {switchIcon}
           {item.pinned && workspace && <Icon name="Pin" size={12} color={colors.foregroundMuted} />}
           {unread && <View accessibilityLabel="Unread" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent }} />}
           <Text numberOfLines={1} ellipsizeMode="tail" style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: colors.foregroundMuted }}>
@@ -200,9 +215,9 @@ export function ChatRow({ row, view, toggle, editing, edit, avatars, saveAvatar,
         style={{ width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Icon name="Ellipsis" size={17} color={colors.foregroundMuted} /></Pressable>
     </View>
     {row.kind === "chat" && providerBranch && open &&
-      <ProviderChildren display={display} item={row.item} view={view} depth={depth} onCount={setProviderCount} />}
+      <ProviderChildren key={row.item.ref.key} display={display} item={row.item} view={view} depth={depth} onCount={setProviderCount} />}
     {editing && panel === "actions" && <ChatContextMenu title={title} colors={colors} anchor={anchor} actions={actions} error={error} close={close} />}
-    {editing && panel === "share" && <GuestShareSheet key={row.key} workspace={item.workspace} workspaceName={item.workspaceName}
+    {editing && panel === "share" && <GuestShareSheet key={row.item.ref?.key ?? row.key} workspace={item.workspace} workspaceName={item.workspaceName}
       chat={row.kind === "chat" ? row.item.ref : undefined} view={view} close={close} />}
     {editing && panel !== "actions" && panel !== "share" && <Sheet open title={panel === "session" ? "Session details" : panel === "rename" ? renameLabel : panel === "archive" ? "Archive workspace" : panel === "project" ? "Project avatar" : "Workspace avatar"} busy={pending} onClose={close}
       colors={{ surface: colors.surface1, border: colors.border, foreground: colors.foreground }}>

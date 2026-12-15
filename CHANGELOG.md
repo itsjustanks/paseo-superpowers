@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.43.0
+
+Requires Paseo 0.11.1 or newer. Automatic chat routing requires the workspace layout API.
+
+- Open heavy histories from the Superpowers sidebar in a scrolling Conversation tab.
+  The manual Resume chat reader stays available for recovery.
+- Show verified ZeroSub Codex continuations as one chat with an account switch
+  indicator. Open earlier members from the chat menu. [Details](docs/paged-chat.md)
+
 ## 0.42.4
 
 Requires Paseo 0.11.1 or newer.

@@ -31,6 +31,7 @@ import { registerChatOperations } from "./server/chat-operations";
 import { installedPlugins, recommendedPlugins, installRecommendation } from "./shared/recommendations";
 import { createRecommendations } from "./server/recommendations";
 import { registerHistoryRoute } from "./server/history-route";
+import { registerChatFlow } from "./server/chat-flow";
 import { registerChatMentions } from "./server/chat-mentions";
 import { registerChatPages } from "./server/chat-page";
 import { createDiskBrowser } from "./server/disk-browser";
@@ -236,6 +237,7 @@ export default function contribute(server: PluginServerContext) {
   registerDesignReviews(server);
   registerChatMentions(server);
   registerHistoryRoute(server);
+  registerChatFlow(server);
   const closeGuests = registerGuestViews(server);
   const boxes = registerSandboxes(server);
   const closeOperations = registerChatOperations(server, runtime, boxes);

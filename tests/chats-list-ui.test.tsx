@@ -1,3 +1,4 @@
+import { bindHistoryHost } from "../client/history-navigation";
 import React from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {expect,it,vi} from "vitest";
@@ -28,7 +29,7 @@ vi.mock("@getpaseo/plugin/client",()=>{
 });
 vi.mock("react-native",()=>({
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 1, fontScale: 1 }),
-  Platform:{OS:"ios"},PanResponder:{create:()=>({panHandlers:{}})},Image:"Image",ScrollView:"ScrollView",Text:"Text",View:"View",Pressable:"Pressable",TextInput:"TextInput",
+  Platform:{OS:"ios"},Modal:"Modal",PanResponder:{create:()=>({panHandlers:{}})},Image:"Image",ScrollView:"ScrollView",Text:"Text",View:"View",Pressable:"Pressable",TextInput:"TextInput",
   FlatList:(props:any)=>{f.list(props); const {data,renderItem,keyExtractor,ListEmptyComponent}=props;return data.length?data.map((item:any)=><React.Fragment key={keyExtractor(item)}>{renderItem({item})}</React.Fragment>):ListEmptyComponent;},
 }));
 vi.mock("@getpaseo/plugin/client/ui",()=>({Icon:()=>null, ScrollView:"ScrollView",TextInput:"TextInput"}));
@@ -104,4 +105,42 @@ it("shows the six built-in filters, keeps sticky groups and creates folders with
     await act(async()=>press("Group Idle"));
     expect(controls().some(n=>n.props.accessibilityLabel?.startsWith("workspace Root,"))).toBe(true);
   } finally {f.group="Workspace";await act(async()=>ui.unmount());}
+});
+
+it("keeps a single primary chat with a switch indicator and follows a switch back to its original tab",async()=>{
+  vi.useFakeTimers();
+  const navigation={openAgent:vi.fn(),openWorkspace:vi.fn()};
+  const view={theme:{colors:{}},active:{agent:f.sibling,workspace:f.root},navigation} as any;
+  const continuation={...f.agents[1],labels:{"zerosub.continued-from":"main"}};
+  const previous=f.agents[1];
+  f.agents[1]=continuation;
+  let active="sibling";
+  const client={openPanel:vi.fn(),workspaceLayout:vi.fn(),paseo:{},
+    rpc:vi.fn(async(rpc:{name:string})=>rpc.name.endsWith("continuations")?
+      {chains:[{root:"main",active,members:["main","sibling"]}]}:{mode:"native"})};
+  const release=bindHistoryHost("host",client);
+  let ui!:ReactTestRenderer;
+  try {
+    await act(async()=>{ui=create(<ChatList view={view} openTree={()=>{}}/>);});
+    await act(async()=>ui.root.findByProps({accessibilityLabel:"Expand workspace Root"}).props.onPress());
+    const target=()=>ui.root.findAllByType("Pressable" as never).find(n=>n.props.accessibilityLabel?.startsWith("Lead, Primary chat"))!;
+    expect(target().props.accessibilityLabel).toContain("Account switched");
+    expect(ui.root.findAllByProps({testID:"chat-account-switch"})).toHaveLength(1);
+    expect(target().props.accessibilityState.selected).toBe(true);
+    expect(ui.root.findAllByProps({accessibilityLabel:"Actions for Sibling"})).toHaveLength(0);
+    await act(async()=>target().props.onPress());
+    expect(navigation.openAgent).toHaveBeenLastCalledWith(f.sibling);
+    active="main";
+    await act(async()=>{await vi.advanceTimersByTimeAsync(5100);});
+    await act(async()=>target().props.onPress());
+    expect(navigation.openAgent).toHaveBeenLastCalledWith(f.chat);
+    await act(async()=>ui.root.findByProps({accessibilityLabel:"Actions for Lead"}).props.onPress());
+    await act(async()=>ui.root.findByProps({accessibilityLabel:"Open earlier chat 1"}).props.onPress());
+    expect(navigation.openAgent).toHaveBeenLastCalledWith(f.sibling);
+  } finally {
+    if(ui) act(()=>ui.unmount());
+    f.agents[1]=previous;
+    release();
+    vi.useRealTimers();
+  }
 });
