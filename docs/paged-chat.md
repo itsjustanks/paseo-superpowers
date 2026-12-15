@@ -72,7 +72,10 @@ first. Switching hosts clears the selection.
   This is a heuristic. On older hosts, timeouts and unavailable layouts,
   normal clicks use native navigation. **Open native chat** bypasses the check.
 - The view requests at most 40 projected entries at once, without expanding
-  whole turns. A size rejection halves the row limit at the same cursor.
+  whole turns. Paseo can include extra linked tool updates at the start of a
+  page. The reader keeps that tail together up to 80 entries and retains
+  at most 240 entries across pages. Larger tails get one attempt at the
+  smallest request. A size rejection halves the limit at the same cursor.
   An individually oversized entry cannot be split by the SDK. A changed
   history or invalid cursor requires a fresh tail read. This never silently
   skips an entry.

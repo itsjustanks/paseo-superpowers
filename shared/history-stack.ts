@@ -1,8 +1,17 @@
-import { HistoryChanged, type HistoryRequest, type TimelinePage } from "./history-window";
+import { historyPageSize, HistoryChanged, type HistoryRequest, type TimelinePage } from "./history-window";
 
 // Keep at most 240 rows in the view. Eviction always leaves a server-issued
 // cursor on the adjacent page so either direction can be loaded again.
 const capacity = 6;
+function bounded<P extends TimelinePage<unknown>>(pages: P[], loadingOlder: boolean) {
+  let count = pages.reduce((n, page) => n + page.entries.length, 0);
+  while (pages.length > capacity || count > capacity * historyPageSize) {
+    const removed = loadingOlder ? pages.pop() : pages.shift();
+    if (!removed) break;
+    count -= removed.entries.length;
+  }
+  return pages;
+}
 export function stackPages<P extends TimelinePage<unknown>>(
   pages: readonly P[],
   next: P,
@@ -19,7 +28,7 @@ export function stackPages<P extends TimelinePage<unknown>>(
       next.startCursor.seq === last.startCursor?.seq &&
       next.hasOlder
     )
-      return [...pages.slice(0, -1), next];
+      return bounded([...pages.slice(0, -1), next], false);
     return [next];
   }
   const before = request.direction === "before";
@@ -34,5 +43,5 @@ export function stackPages<P extends TimelinePage<unknown>>(
     next.entries.length === 0
   )
     throw new HistoryChanged();
-  return before ? [next, ...pages].slice(0, capacity) : [...pages, next].slice(-capacity);
+  return bounded(before ? [next, ...pages] : [...pages, next], before);
 }

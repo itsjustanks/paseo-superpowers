@@ -236,3 +236,19 @@ it("provides an explicit earlier button for short, collapsed content and discard
   expect(visible()).not.toContain("Previous reply");
   expect(visible()).toContain("Final reply");
 });
+
+it("retains a linked 52-row tail and fetches older history from the original cursor", async () => {
+  const tail = page({ direction: "tail", wholeTurns: false, limit: 40, projection: "projected" });
+  const entries = Array.from({ length: 52 }, (_, i) => ({
+    seqStart: i + 3,
+    seqEnd: i + 3,
+    item: { type: "assistant_message", text: "Linked reply " + (i + 1) },
+  }));
+  f.refetch.mockResolvedValueOnce({ ...tail, entries, endCursor: { epoch: "e", seq: 54 } });
+  await render();
+  expect(visible()).toContain("Linked reply 1");
+  expect(visible()).toContain("Linked reply 52");
+  await click("Older");
+  expect(f.refetch.mock.calls[1][0]).toMatchObject({ direction: "before", cursor: tail.startCursor });
+  expect(visible()).toContain("Previous reply");
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { historyWindow, HistoryChanged, type HistoryOptions } from "../shared/history-window";
+import { chatWindow, historyWindow, HistoryChanged, type HistoryOptions } from "../shared/history-window";
 import { registerHistoryRoute } from "../server/history-route";
 import { readRecentTurn } from "../server/completion/read-turn";
 import { bindHistoryHost, openHistory } from "../client/history-navigation";
@@ -52,6 +52,41 @@ describe("bounded timeline pages", () => {
     while (page.hasNewer)
       page = await historyWindow(source, "a", { direction: "after", cursor: page.endCursor });
     expect(page.entries.at(-1)?.seqStart).toEqual(latest.at(-1));
+  });
+  it("keeps expanded coverage spans exclusive to chat tails and retries a very large tail only once", async () => {
+    const f = fixture(200);
+    const expanded = await f.refetch({ direction: "tail", limit: 40, projection: "projected", wholeTurns: false });
+    expanded.entries = Array.from({ length: 52 }, (_, i) => entry(i + 149));
+    expanded.startCursor = cursor(149);
+    const source = { refetch: vi.fn().mockResolvedValue(expanded) };
+    expect(await chatWindow(source, "a", { direction: "tail" })).toBe(expanded);
+    await expect(historyWindow(source, "a", { direction: "tail" })).rejects.toThrow(HistoryChanged);
+    await expect(chatWindow(source, "a", { direction: "before", cursor: cursor(201) })).rejects.toThrow(HistoryChanged);
+    const tooWide = { ...expanded, startCursor: cursor(120), entries: Array.from({ length: 81 }, (_, i) => entry(i + 120)) };
+    const refetch = vi.fn().mockResolvedValue(tooWide);
+    await expect(chatWindow({ refetch }, "a", { direction: "tail" })).rejects.toThrow(HistoryChanged);
+    expect(refetch.mock.calls.map(([o]) => o.limit)).toEqual([40, 1]);
+    refetch.mockResolvedValueOnce({ ...expanded, reset: true });
+    await expect(chatWindow({ refetch }, "a", { direction: "tail" })).rejects.toThrow(HistoryChanged);
+  });
+  it("keeps server cursors but shows a projected update spanning two forward pages only once", async () => {
+    const reply = { ...entry(11), seqEnd: 57 };
+    const f = fixture(60);
+    const source = {
+      refetch: async (options: HistoryOptions) => {
+        const page = await f.refetch(options);
+        if (page.startCursor.seq === 11) page.entries[0] = reply;
+        else page.entries.unshift(reply);
+        return page;
+      },
+    };
+    const initial = await chatWindow(source, "a", { direction: "after", cursor: cursor(10) });
+    const next = await chatWindow(source, "a", { direction: "after", cursor: initial.endCursor });
+    expect([...initial.entries, ...next.entries].map(r => r.seqStart)).toEqual(
+      Array.from({ length: 50 }, (_, i) => i + 11),
+    );
+    expect(next.startCursor).toEqual(cursor(51));
+    expect(next.endCursor).toEqual(cursor(60));
   });
   it("steps down after a size error without skipping or moving the cursor", async () => {
     const f = fixture(200);

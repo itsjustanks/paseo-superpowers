@@ -259,3 +259,39 @@ it("times out once without a late panel or a second read mark", async () => {
     vi.useRealTimers();
   }
 });
+
+it("opens a linked projected tail progressively even when a short request expands past its limit", async () => {
+  const wide = {
+    ...page(1000),
+    entries: [...page(1000).entries, ...page(1040).entries.slice(0, 12)],
+    endCursor: cursor(1051),
+  };
+  const refetch = vi.fn().mockResolvedValue(wide);
+  expect(await openingMode({ refetch }, "a", "folder")).toBe("progressive");
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(refetch.mock.calls[0][0]).toMatchObject({ limit: 40, wholeTurns: false });
+  const wrong = { ...wide, agent: { ...agent, workspaceId: "different" } };
+  expect(await openingMode({ refetch: vi.fn().mockResolvedValue(wrong) }, "a", "folder")).toBe("native");
+  let pages = [wide];
+  for (let i = 1; i <= 5; i++) {
+    const older = page(1000 - i * 40);
+    pages = stackPages(pages, older, { direction: "before", cursor: pages[0].startCursor });
+  }
+  expect(pages.flatMap((p) => p.entries)).toHaveLength(200);
+  expect(pages.at(-1)).not.toBe(wide);
+});
+
+it("does not mistake steering within one provider turn or nonadjacent IDs for a turn boundary", async () => {
+  const probe = (tail: unknown, prior: unknown) =>
+    openingMode({ refetch: vi.fn().mockResolvedValueOnce(tail).mockResolvedValueOnce(prior) }, "a", "folder");
+  const canonical = (at: number, id: string, first?: string) => {
+    const p = page(at, first);
+    return { ...p, entries: p.entries.map(row => ({ ...row, turnId: id })) };
+  };
+  expect(await probe(canonical(100, "b", "user_message"), canonical(60, "b"))).toBe("progressive");
+  expect(await probe(canonical(100, "b"), canonical(60, "b", "user_message"))).toBe("progressive");
+  expect(await probe(canonical(100, "b"), canonical(60, "a"))).toBe("native");
+  const gap = page(60);
+  Object.assign(gap.entries[0], { turnId: "a" });
+  expect(await probe(canonical(100, "b"), gap)).toBe("progressive");
+});

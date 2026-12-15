@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { chatChains, chatOpening, type ChatChain } from "../shared/chat-flow";
 import {
-  historyWindow,
+  chatWindow,
   historyPageSize,
   type HistorySource,
   type TimelinePage,
@@ -67,7 +67,12 @@ export async function readChains(ids: string[], home = paseoHome()) {
   }
 }
 
-type Probe = TimelinePage<{ item: { type: string }; turnId?: string | null }> & {
+type Probe = TimelinePage<{
+  item: { type: string };
+  turnId?: string | null;
+  seqStart: number;
+  seqEnd: number;
+}> & {
   agent?: {
     id: string;
     workspaceId?: string | null;
@@ -93,22 +98,27 @@ export async function openingMode(
     !a.internal &&
     !a.background;
   try {
-    const page = await historyWindow(source, agentId, { direction: "tail" });
+    const page = await chatWindow(source, agentId, { direction: "tail" });
     if (!valid(page)) return "native";
+    if (page.entries.length > historyPageSize) return "progressive";
     const budget = 512 * 1024;
     const size = Buffer.byteLength(JSON.stringify(page.entries));
     if (size > budget) return "progressive";
     if (!page.hasOlder || !page.startCursor) return "native";
     if (page.entries.length < historyPageSize) return "progressive";
     const first = page.entries[0];
-    if (first.item.type === "user_message") return "native";
-    const prior = await historyWindow(source, agentId, { direction: "before", cursor: page.startCursor });
+    if (!first.turnId && first.item.type === "user_message") return "native";
+    const prior = await chatWindow(source, agentId, { direction: "before", cursor: page.startCursor });
     if (!valid(prior)) return "native";
     if (size + Buffer.byteLength(JSON.stringify(prior.entries)) > budget) return "progressive";
     if (!prior.hasOlder) return "native";
-    const boundary = prior.entries.some(
-      (r) => r.item.type === "user_message" || (r.turnId && first.turnId && r.turnId !== first.turnId),
-    );
+    // Paseo treats a steering message with the same turn ID as part of
+    // that turn. Only compare adjacent rows. Plugin rows can have no ID.
+    const boundary = [...prior.entries, first].some((row, i) => {
+      const previous = prior.entries[i - 1];
+      if (previous?.turnId && row.turnId) return previous.turnId !== row.turnId;
+      return row.item.type === "user_message" && (i > 0 || !row.turnId);
+    });
     return boundary ? "native" : "progressive";
   } catch (error) {
     return error instanceof Error && error.message === "Logical message too large" ? "progressive" : "native";

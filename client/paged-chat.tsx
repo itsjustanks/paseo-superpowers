@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { usePaseo, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
 import {
-  historyWindow,
+  chatWindow,
   HistoryChanged,
   type HistorySource,
   type HistoryRequest,
@@ -270,7 +270,7 @@ export function Chat({
     if (!background) load(true);
     if (request.direction === "tail") dirty.current = false;
     try {
-      const result = await historyWindow(handle.timeline, agentId, request);
+      const result = await chatWindow(handle.timeline, agentId, request);
       if (!mounted.current || serial.current !== token) return;
       if (!owned(result.agent, agentId, workspaceId)) throw new HistoryChanged();
       if (progressive && background && !atBottom.current) {
